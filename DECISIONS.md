@@ -932,3 +932,33 @@ Validation: `node --check scripts/deploy.ts` and an ignored command-stub harness
 - 2026-11-18: Retain the demo's Python interpreter. A large pandas case exceeding the Workers memory budget does not justify disabling known-working small Python, NumPy and plotting workloads. Hold a new deployment until the candidate preserves those workloads and has a measured heavy-workload boundary; do not represent a per-run budget as an absolute isolate limit.
 
 - 2026-11-18: Pin the immutable SDK `build-41b0f57` tarball and its resolver-generated integrity. Its agent/Python source epoch is `08a2d14ddcfedcd9fb0b08fffd200584cb09154e`; the independent shell pin is unchanged. Build and check the host before promoting or deploying this candidate.
+
+## 2026-12-01: build-35273e2 Python workloads and heavy-workload boundary
+
+The 2026-11-18 hold asked that a candidate keep small Python, NumPy and plotting workloads and come with a measured heavy-workload boundary. Measured from gak-9 on build-35273e2 (master 6eae9b4) against build-41b0f57 (the demo's a9add2d, in a worktree), both in local workerd and in production.
+
+- Local: `npm run build && npm run dry-run` in each checkout, then `node output/pybound/run.mjs <label> <cases.json>`: the dry-run bundle under Miniflare through `scripts/local-runtime.mjs`, `public/nanocode-ts/python.data` served as `ASSETS`, a mock Claude provider whose one `exec` cell writes `w.py` and runs `python3 w.py` through the session's Bash, and a new workerd per case.
+- Production: the live demo, and the candidate bundle as a scratch Worker `nanocode-pybound` on workers.dev (the demo's vars, no container; deleted afterwards with its KV namespace), driven by `node output/pybound/prod.mjs <url> <label> <cases.json>` (public turns on Claude Haiku 5.5, which wrote the same `w.py` and ran it once per turn), with `wrangler tail --format json` on both Workers. Runs between 19:34 and 19:46 UTC.
+
+Workloads, all exit 0 with identical output on both builds, locally and in production (local cell times, candidate against live):
+
+- `print('hello')`, `2**100`, `sum(range(10**6))`: 229 against 247 ms.
+- NumPy: `np.sin` over 1,000,000 points and the trace of a 100×100 matmul: 464 against 463 ms.
+- matplotlib (Agg), the sine wave saved as `sine.png`: a valid 24,684-byte PNG on both, 1,377 against 1,372 ms.
+- pandas, a 1,000-row groupby: 973 against 1,142 ms.
+
+Production turns took 6.1 to 12.2 s with the model and no isolate reset.
+
+Boundary: a pandas `DataFrame` of n rows (int `k`, int `v`, float `f`) with `groupby("k")["v"].sum()` checked against its closed form, and NumPy `a = np.ones(n); b = a * 2`.
+
+| workload | build | per-run budget: largest pass / first refused (held) | production: largest clean / first failure |
+| --- | --- | --- | --- |
+| pandas rows | 35273e2 | 850,000 / 900,000 (48.7 MiB) | 800,000 / 850,000, isolate reset |
+| pandas rows | 41b0f57 | 1,100,000 / 1,200,000 (50.8 MiB) | 1,000,000 / 1,100,000, isolate reset |
+| NumPy floats per array | both | 3,000,000 / 3,200,000 (48.8 MiB) | 3,000,000 / 4,000,000, refused (61.1 MiB) |
+
+These are two different limits. The per-run budget is the shell's 48 MiB `maxMemoryBytes` for one Python run, which refuses the run with exit 126 (`python3: it held 48.7 MiB, past the 48.0 MiB this shell gives one Python run`) and leaves the session working. The isolate limit is the Durable Object isolate's 128 MB, which resets the object (`Durable Object's isolate exceeded its memory limit and was reset.`, outcome `exceededMemory`) and which local workerd does not enforce. In production, pandas runs near the budget reach the isolate limit first. On the candidate, 850,000 rows completed only after a reset and recovery (42.6 s, against 12.2 s at 800,000), and 1,000,000 and 1,500,000 reset, then were refused after recovery. On build-41b0f57, 1,100,000 completed after a reset (38.4 s), 1,500,000 reset and was then refused, and 1,200,000 was refused without a reset (9.5 s). In every session that reset, the next `print(1)` turn reset once more (223 to 650 ms of CPU) and answered after 33 to 37 s, while after a refusal without a reset it answered in 2.5 to 4.3 s. NumPy refusals never reset the isolate. No run reached the 5,000 ms CPU slice: every cell took under 1.2 s locally.
+
+Why the candidate holds less pandas: NumPy alone fits the same 3,000,000 floats per array on both builds. After `import pandas`, the candidate's budget holds 2,600,000 (2,800,000 refused at 50.9 MiB) while build-41b0f57 still holds 3,000,000, so importing pandas takes about 6 to 8 MiB more of the run's budget. The isolate also starts larger: nanocode_wasm.wasm is 22,852,916 bytes against 13,913,054, its memory after one turn 16.4 MB against 8.0 MB (session `/metrics`), python.wasm 30,100,017 against 28,715,482 bytes, and the local workerd process holds 342 MiB against 270 MiB RSS before the first turn.
+
+The demo stays on build-41b0f57, and the hold is not lifted for build-35273e2. Small Python, NumPy and plotting are preserved and the boundary is measured, but pandas runs of 850,000 to 1,000,000 rows of this shape, which complete on the demo without a reset, either reset the candidate's isolate (850,000) or are refused (900,000 and up). The largest clean pandas case drops from 1,000,000 to 800,000 rows. A later candidate deploys when this harness measures a pandas boundary at least the live build's, or when that drop is accepted explicitly.
