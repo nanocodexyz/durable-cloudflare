@@ -61,14 +61,23 @@ function boot() {
   mf = new Miniflare(convertV4MiniflareOptions(options));
 }
 
-async function restart(reason) {
+let restarting = Promise.resolve();
+
+function restart(reason) {
+  const run = restarting.then(() => restartNow(reason));
+  restarting = run.catch(() => {});
+  return run;
+}
+
+async function restartNow(reason) {
   const started = performance.now();
   const previous = mf;
   mf = undefined;
   for (const controller of holds.splice(0)) try { controller.error(new Error("restarted")); } catch {}
   await previous.dispose();
   boot();
-  await mf.ready;
+  const booted = mf;
+  await booted.ready;
   restarts.push({ reason, ms: Math.round(performance.now() - started) });
 }
 
