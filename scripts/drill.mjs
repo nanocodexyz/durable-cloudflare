@@ -126,6 +126,7 @@ const scenarios = {
   async charge() {
     reply = entry => entry.tool_result !== undefined ? { text: `The tool answered: ${entry.tool_result}` } : { code: 'text(await tools.charge({ amount: 42, memo: "order 1001" }));' };
     const result = event => event.request_id === "turn-1" && event.event?.type === "result";
+    const ended = event => result(event) || (event.request_id === "turn-1" && event.event?.event?.type === "run.completed");
     const started = performance.now();
     const armed = await (await request("/sessions/drill/crash", { method: "POST", body: JSON.stringify({ after_ms: CRASH_AFTER_MS }) })).json();
     const first = await events(await request("/sessions/drill/turns", { method: "POST", headers: { accept: "text/event-stream" }, body: JSON.stringify({ request_id: "turn-1", prompt: "Please charge $42 for order 1001." }) }), result);
@@ -134,22 +135,23 @@ const scenarios = {
     const resumed = [];
     let finished = first.ended === "result" ? first.seen.find(result) : undefined;
     while (!finished && performance.now() - started < 60_000) {
+      await request("/sessions/drill/turns/turn-1").catch(() => undefined);
       const response = await request(`/sessions/drill/events?after=${after}`, { headers: { accept: "text/event-stream" } }).catch(() => undefined);
       if (!response?.ok) {
         await sleep(200);
         continue;
       }
-      const next = await events(response, result);
+      const next = await events(response, ended);
       resumed.push(...next.seen);
       after = next.seen.at(-1)?.seq ?? after;
-      finished = next.seen.find(result);
+      finished = next.seen.find(ended);
     }
     return {
       report: { armed, first_stream_ended: first.ended, killed_ms, completed_ms: performance.now() - started, resumed_events: resumed.map(event => event.event?.event?.type ?? event.event?.type), result: finished?.event },
       failures: [
         first.ended === "result" && "the first stream finished the turn, so the crash never fired",
         charges.length !== 1 && `${charges.length} charges ran`,
-        finished?.event?.status !== "completed" && "the turn did not complete",
+        (finished?.event?.status ?? finished?.event?.event?.payload?.status) !== "completed" && "the turn did not complete",
         !requests.some(entry => UNKNOWN.test(entry.tool_result ?? "")) && "the model never heard that the charge's outcome is unknown",
         requests.filter(entry => entry.answer?.includes("tools.charge")).length !== 1 && "the model was asked for the charge more than once",
       ],
