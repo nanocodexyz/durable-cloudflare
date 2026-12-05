@@ -2,7 +2,9 @@ import * as ChildProcess from 'node:child_process'
 
 const repository = 'nanocodexyz/durable-cloudflare'
 const lock = 'heads/deploy-lock'
-const scripts = {"deploy": "deploy:raw", "demo": "deploy:demo:raw"}
+// demo-split deploys the split deployment's Worker (wrangler.front.jsonc) and then its objects script
+// (wrangler.objects.jsonc); the domain then moves with scripts/move-domain.mjs.
+const scripts = {"deploy": ["deploy:raw"], "demo": ["deploy:demo:raw"], "demo-split": ["deploy:demo:front:raw", "deploy:demo:objects:raw"]}
 const target = process.argv[2] ?? 'deploy'
 const deploy = scripts[target as keyof typeof scripts]
 
@@ -29,7 +31,7 @@ try {
   run('npm', ['run', 'build'])
   run('git', ['fetch', 'origin', 'master'])
   if (sha !== run('git', ['rev-parse', 'origin/master'])) throw new Error('Master changed during build. Restart deployment')
-  run('npm', ['run', deploy, '--', '--message', `${repository}@${sha}`])
+  for (const script of deploy) run('npm', ['run', script, '--', '--message', `${repository}@${sha}`])
 } catch (error) {
   failure = error
 } finally {

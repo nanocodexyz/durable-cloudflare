@@ -167,11 +167,13 @@ async function offline(request) {
 // Every script of the deployment, as wrangler builds them with npm run dry-run (output/deploy), or with
 // NANOCODE_SPLIT=1 the split deployment's Worker and objects script (npm run dry-run:split: output/front,
 // output/objects), and with NANOCODE_PYTHON=1 python3 on the opt-in Python Worker (npm run dry-run:python:
-// output/python) over PYTHON. Each Durable Object binding goes to the script that exports its class.
-export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT === "1", python = process.env.NANOCODE_PYTHON === "1" } = {}) {
+// output/python) over PYTHON; NANOCODE_LITE=1 is the split deployment with the Worker built without
+// python.wasm (npm run dry-run:front-lite: output/front-lite) and the Python Worker. Each Durable Object
+// binding goes to the script that exports its class.
+export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT === "1", lite = process.env.NANOCODE_LITE === "1", python = lite || process.env.NANOCODE_PYTHON === "1" } = {}) {
   mkdirSync("output", { recursive: true });
-  const front = split ? "output/front" : bundle;
-  const held = compiled(split ? "output/objects" : bundle).exports;
+  const front = lite ? "output/front-lite" : split ? "output/front" : bundle;
+  const held = compiled(split || lite ? "output/objects" : bundle).exports;
   const shared = {
     compatibilityDate: "2026-10-16",
     kvNamespaces: ["MCP_LISTINGS_KV"],
@@ -186,7 +188,7 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
       {
         name: "nanocode",
         modules: modules(front),
-        durableObjects: objects(held, split ? "objects" : undefined),
+        durableObjects: objects(held, split || lite ? "objects" : undefined),
         serviceBindings: services,
         ...shared,
       },
@@ -196,7 +198,7 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
         compatibilityDate: "2026-10-16",
         ...(provider ? { outboundService: provider } : {}),
       },
-      ...(split ? [{
+      ...(split || lite ? [{
         name: "objects",
         modules: modules("output/objects"),
         durableObjects: objects(held),

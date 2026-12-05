@@ -42,8 +42,9 @@ const provider = async request => {
   return model(await request.json());
 };
 
-const python = process.env.NANOCODE_PYTHON === "1";
-const mode = (process.env.NANOCODE_SPLIT === "1" ? "split" : "single") + (process.env.NANOCODE_PYTHON === "1" ? " + python worker" : "");
+const lite = process.env.NANOCODE_LITE === "1";
+const python = lite || process.env.NANOCODE_PYTHON === "1";
+const mode = (lite ? "split, Worker without python.wasm" : process.env.NANOCODE_SPLIT === "1" ? "split" : "single") + (process.env.NANOCODE_PYTHON === "1" ? " + python worker" : "");
 const begin = performance.now();
 const mf = new Miniflare(convertV4MiniflareOptions(localOptions({ provider })));
 const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };
@@ -60,7 +61,7 @@ try {
   const session = "smoke-" + Date.now();
   const turnStart = performance.now();
   const submitted = await mf.dispatchFetch("http://worker/sessions/" + session + "/turns", { method: "POST", headers, body: JSON.stringify({ request_id: "smoke", prompt: "run the smoke script" }) });
-  check("turn accepted", [200, 202].includes(submitted.status), { status: submitted.status, body: await submitted.text() });
+  check("turn accepted with 202", submitted.status === 202, { status: submitted.status, body: await submitted.text() });
   let turn;
   for (let i = 0; i < 600; i++) {
     turn = await (await mf.dispatchFetch("http://worker/sessions/" + session + "/turns/smoke", { headers })).json();
