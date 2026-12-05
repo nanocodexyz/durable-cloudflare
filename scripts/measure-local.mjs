@@ -42,7 +42,9 @@ function responses(id, item) {
 function codex(text) {
   const input = JSON.parse(text);
   const items = Array.isArray(input.input) ? input.input : [];
-  for (const item of items) if (item.type === "additional_tools" && Array.isArray(item.tools)) codexTools = item.tools.map(tool => tool.name);
+  // Codex sends its tools grouped in namespaces (functions, ...) since the 0.174.0 harness parity.
+  const names = tools => tools.flatMap(tool => tool.type === "namespace" && Array.isArray(tool.tools) ? names(tool.tools) : [tool.name]);
+  for (const item of items) if (item.type === "additional_tools" && Array.isArray(item.tools)) codexTools = names(item.tools);
   const entry = { model: input.model, store: input.store, stream: input.stream, input_items: items.length, body_bytes: Buffer.byteLength(text), previous: input.previous_response_id ?? null, credential_free: !text.includes(GATEWAY_KEY), status: 200 };
   codexRequests.push(entry);
   if (entry.previous && !codexStored.has(entry.previous)) {
