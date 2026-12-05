@@ -1,4 +1,5 @@
 import { Remote } from "nanocode-ts";
+import { PythonSci } from "nanocode-ts/bash";
 import { App, Gateway, HandRelay, Limit, McpListings, PlanVault, Pool, PublicLimit, Relay, RelayContainer, SessionPool } from "nanocode-ts/cloudflare";
 import { Tempo } from "nanocode-ts/machines";
 import { Env as Machines, Wallets } from "nanocode-ts/machines/cloudflare";
@@ -6,7 +7,7 @@ import * as Account from "nanocode-ts/machines/server";
 import { CLAUDE_MODELS, PLAN_MODELS, PUBLIC_MODELS } from "./models";
 import { charge } from "./tools";
 import pshModule from "nanocode-ts/psh.wasm";
-import pythonModule from "nanocode-ts/python.wasm";
+import { sponsor } from "./sponsor";
 
 const visitor = Account.visitor;
 const VISITOR = Account.visitorHeader;
@@ -32,6 +33,7 @@ interface Env extends Machines.Env {
   SESSION_POOL_KEEPALIVE_MS: string;
   SESSION_POOL_SIZE: string;
   PLAN_SECRET: string;
+  PYTHON?: Fetcher;
   TEMPO_SPONSOR_KEY?: string;
   TEMPO_SPONSOR_ACCOUNT?: string;
 }
@@ -107,22 +109,6 @@ async function onPlan(request: Request, env: Env, provider: unknown): Promise<bo
   return await env.PLANS.get(env.PLANS.idFromName(name)).signedIn(provider).catch(() => false);
 }
 
-const hex = (name: string, value: string | undefined): `0x${string}` | undefined => {
-  if (value === undefined) return undefined;
-  if (!/^0x[0-9a-fA-F]+$/.test(value)) throw new Error(`${name} is not a 0x-prefixed hex string`);
-  return value as `0x${string}`;
-};
-
-const sponsor = (env: Env) => {
-  const key = hex("TEMPO_SPONSOR_KEY", env.TEMPO_SPONSOR_KEY);
-  return key && {
-    key,
-    account: hex("TEMPO_SPONSOR_ACCOUNT", env.TEMPO_SPONSOR_ACCOUNT),
-    allowance: { budget: "0.05", calls: 10, windowMs: 3_600_000 },
-    deposit: { opening: "0.01", topUp: "0.01", maximum: "0.05" },
-  };
-};
-
 const wallets = Wallets.create<Env>({ account, kv: true, scripts: true, sponsor });
 
 const nanocode = App.create<Env>({
@@ -135,14 +121,13 @@ const nanocode = App.create<Env>({
   retainedTurns: 8,
   tools: charge,
   chaos: true,
-  workspace: { psh: pshModule, pythonModule },
+  workspace: { psh: pshModule, pythonSci: env => env.PYTHON && { ...PythonSci.remote(env.PYTHON), mode: "all" } },
   ...wallets.nanocode,
   ...(wallets.nanocode.mcp ? { mcp: { ...wallets.nanocode.mcp, store: env => ({ get: key => env.MCP_LISTINGS_KV.get(key, { cacheTtl: Number(env.MCP_LISTING_CACHE_TTL_S) }), put: (key, value, ttlMs) => env.MCP_LISTINGS_KV.put(key, value, { expirationTtl: Math.max(60, Math.ceil(ttlMs / 1000)) }) }) } } : {}),
 });
 
 export const { AgentSession } = nanocode;
-export const { Wallet } = wallets;
-export { HandRelay, McpListings, PlanVault, PublicLimit, RelayContainer, SessionPool };
+export { HandRelay, McpListings, RelayContainer };
 
 let loaded: number | undefined;
 let served = 0;

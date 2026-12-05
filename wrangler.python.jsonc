@@ -1,0 +1,11 @@
+{
+  // python3 for the main Worker, reached only over its PYTHON service binding: python.wasm (30 MB) lives
+  // here so the main Worker's isolates don't load it. Deploy this script before the main one.
+  "name": "nanocode-cloudflare-durable-python",
+  "main": "worker/python.ts",
+  "workers_dev": false,
+  "compatibility_date": "2026-10-16",
+  "minify": true,
+  "assets": { "binding": "ASSETS", "directory": "./public-python" },
+  "observability": { "enabled": true }
+}
