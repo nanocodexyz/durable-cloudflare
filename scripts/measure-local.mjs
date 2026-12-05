@@ -201,7 +201,7 @@ try {
     await until(() => modelCalls > receiptCalls, "Cancellation target did not start");
     await submit("cancel-queued");
     const cancelledQueued = await request(`${base}/cancel-queued/cancel`, { method: "POST" });
-    if (cancelledQueued.status !== 200) throw new Error("Queued cancellation failed");
+    if (cancelledQueued.status !== 200 && cancelledQueued.status !== 202) throw new Error("Queued cancellation failed");
     await request(`${base}/cancel-active/cancel`, { method: "POST" });
     await complete("cancel-active", performance.now(), "cancelled");
     await complete("cancel-queued", performance.now(), "cancelled");
