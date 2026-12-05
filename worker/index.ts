@@ -151,7 +151,7 @@ export default {
   async scheduled(_controller, env) {
     await Pool.warm(env.SESSION_POOL);
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     loaded ??= Date.now();
     served++;
     const { pathname, searchParams } = new URL(request.url);
@@ -167,7 +167,7 @@ export default {
     const started = performance.now();
     const refused = env.CHAT_PUBLIC === "1" && !(await owner(request, env)) ? await admit(request, env) : undefined;
     const admitted = performance.now();
-    const response = refused ?? await wallets.fetch(request, env) ?? await nanocode.fetch(request, env);
+    const response = refused ?? await wallets.fetch(request, env) ?? await nanocode.fetch(request, env, ctx);
     if (response.webSocket || response.status === 101) return response;
     const timed = new Response(response.body, response);
     timed.headers.append("server-timing", "admit;dur=" + Math.round(admitted - started) + ", worker;dur=" + Math.round(performance.now() - started) + ", isolate;dur=" + (Date.now() - loaded) + ";desc=" + served);
