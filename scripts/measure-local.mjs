@@ -7,6 +7,7 @@ const prompt = "Say hello";
 let modelCalls = 0;
 let interruptNext = false;
 let failNext = false;
+let rejected = 0;
 
 function stream(input, text = "durable wasm response") {
   const events = [
@@ -75,7 +76,7 @@ const provider = async request => {
   const input = await request.json();
   if (input.model !== "claude-opus-5-5" || JSON.stringify(input).includes(GATEWAY_KEY)) throw new Error("Invalid model or credentials entered model input");
   modelCalls++;
-  if (failNext) { failNext = false; return Response.json({ error: { type: "invalid_request_error", message: "provider rejected the request" } }, { status: 400 }); }
+  if (failNext) { rejected++; return Response.json({ type: "error", error: { type: "invalid_request_error", message: "provider rejected the request" } }, { status: 400 }); }
   if (interruptNext) { interruptNext = false; return new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "text/event-stream" } }); }
   return stream(input);
 };
@@ -123,7 +124,10 @@ async function complete(id, start = performance.now(), expected = "completed") {
 }
 
 async function turn(id, expected) { const start = performance.now(); await submit(id); return complete(id, start, expected); }
-const storage = () => mf.unsafeGetDurableObjectStorage("nanocode", "AgentSession", { name: objectName });
+// The Durable Objects run in the objects script in the split layouts (scripts/local-runtime.mjs).
+const OBJECTS = process.env.NANOCODE_SPLIT === "1" || process.env.NANOCODE_LITE === "1" ? "objects" : "nanocode";
+const storage = () => mf.unsafeGetDurableObjectStorage(OBJECTS, "AgentSession", { name: objectName });
+const evict = name => mf.unsafeEvictDurableObject(OBJECTS, "AgentSession", { name });
 const metrics = async () => (await request(`http://worker/sessions/${name}/metrics`)).json();
 
 try {
@@ -133,7 +137,8 @@ try {
   await turn("cold");
   await turn("warm");
   const warm = await metrics();
-  if (warm.runtime_initializations !== 1) throw new Error("Warm turns reconstructed the SDK runtime");
+  // Turns run in the Worker's SessionRunner over RemoteSql: the session object holds no runtime.
+  if (warm.mode !== "worker-runner" || warm.resident_runtimes !== 0) throw new Error("The session object ran the SDK runtime itself: " + JSON.stringify({ mode: warm.mode, resident_runtimes: warm.resident_runtimes }));
   const before = modelCalls;
   const replayStart = performance.now();
   const replay = await request(base, { method: "POST", body: JSON.stringify({ request_id: "cold", prompt }) });
@@ -141,14 +146,14 @@ try {
   measurements.push({ id: "duplicate", milliseconds: performance.now() - replayStart });
   const conflict = await request(base, { method: "POST", body: JSON.stringify({ request_id: "cold", prompt: "Different prompt" }) });
   if (conflict.status !== 409) throw new Error("Conflicting request identity was accepted");
-  await mf.unsafeEvictDurableObject("nanocode", "AgentSession", { name: objectName });
+  await evict(objectName);
   await request(`${base}/cold`);
   const readOnly = await metrics();
-  if (readOnly.runtime_initializations !== 0) throw new Error("Status polling initialized WASM");
+  if (readOnly.resident_runtimes !== 0) throw new Error("Status polling initialized WASM");
   await turn("after-eviction");
   {
     const durable = await storage();
-    await durable.exec("CREATE TRIGGER measurement_outage BEFORE UPDATE ON state_rows BEGIN SELECT RAISE(ABORT, 'measurement checkpoint outage'); END");
+    await durable.exec("CREATE TRIGGER measurement_outage BEFORE INSERT ON mws_gate BEGIN SELECT RAISE(ABORT, 'measurement checkpoint outage'); END");
     const callsBeforeOutage = modelCalls;
     const start = performance.now();
     await submit("checkpoint-recovery");
@@ -158,11 +163,6 @@ try {
     outageModelCalls = modelCalls - callsBeforeOutage;
     await durable.exec("DROP TRIGGER measurement_outage");
     await complete("checkpoint-recovery", start);
-    failNext = true;
-    await turn("provider-rejection", "failed");
-    const failedCalls = modelCalls;
-    const failedReplay = await request(base, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
-    if (failedReplay.status !== 200 || modelCalls !== failedCalls) throw new Error("Saved provider rejection called the model");
     interruptNext = true;
     const calls = modelCalls;
     await submit("interrupted");
@@ -179,10 +179,9 @@ try {
     await complete("queued-b", restart);
     if (modelCalls !== calls + 4) throw new Error("Recovery duplicated queued requests");
     const restored = await storage();
-    await restored.exec("UPDATE log_turns SET status = 'running', last_seq = NULL, result = NULL WHERE request_id = 'queued-b'");
     const receiptCalls = modelCalls;
-    await turn("queued-b");
-    if (modelCalls !== receiptCalls) throw new Error("Saved SDK receipt called the model");
+    const receipt = await request(base, { method: "POST", body: JSON.stringify({ request_id: "queued-b", prompt }) });
+    if (receipt.status !== 200 || modelCalls !== receiptCalls) throw new Error("Saved SDK receipt called the model");
     interruptNext = true;
     await submit("cancel-active");
     await until(() => modelCalls > receiptCalls, "Cancellation target did not start");
@@ -193,8 +192,8 @@ try {
     await complete("cancel-active", performance.now(), "cancelled");
     await complete("cancel-queued", performance.now(), "cancelled");
     await turn("after-cancellation");
-    const savedState = await Promise.all(["SELECT payload, tail FROM state_rows", "SELECT body FROM state_pages", "SELECT data FROM log_parts", "SELECT body FROM log_chunks", "SELECT tail, metadata, prompt, result FROM log_turns"].map(query => restored.exec(query)));
-    if (JSON.stringify(savedState).includes(GATEWAY_KEY)) throw new Error("Provider credential appeared in agent persistence");
+    const savedState = await Promise.all(["SELECT body, chunks FROM mws_gate", "SELECT body FROM mws_spill", "SELECT body FROM mws_template", "SELECT input FROM pending_turns", "SELECT data FROM nanocode_files", "SELECT value FROM metadata"].map(query => restored.exec(query)));
+    if (savedState.some(rows => rows.some(row => Object.values(row).some(value => value != null && Buffer.from(typeof value === "string" ? value : new Uint8Array(value)).includes(GATEWAY_KEY))))) throw new Error("Provider credential appeared in agent persistence");
   }
   const codexName = `codex-${Date.now()}`;
   const codexPath = `http://worker/sessions/${codexName}`;
@@ -219,7 +218,7 @@ try {
   const replays = turn => turn.answered.slice(1).every((entry, index) => entry.input_items > turn.answered[index].input_items);
   const codexFirst = await codexTurn("first");
   const codexSecond = await codexTurn("second");
-  await mf.unsafeEvictDurableObject("nanocode", "AgentSession", { name: JSON.stringify(["owner", codexName]) });
+  await evict(JSON.stringify(["owner", codexName]));
   const codexRestored = await codexTurn("after-eviction");
   codexHang = true;
   const codexCancelled = await codexTurn("cancelled", true);
@@ -230,8 +229,22 @@ try {
   if (!codexRequests.every(entry => entry.model === "gpt-6.1-sol" && entry.store === false && entry.previous === null && entry.stream && entry.credential_free)) throw new Error(`Codex gateway requests were not stateless: ${JSON.stringify(codexRequests)}`);
   if (!codexCompleted.every(replays) || codexSecond.answered[0].input_items <= codexFirst.answered.at(-1).input_items) throw new Error(`Codex model calls did not replay the full history: ${JSON.stringify(codexRequests)}`);
   const durable = await storage();
-  const persisted = await durable.exec("SELECT (SELECT COUNT(*) FROM state_rows) AS states, (SELECT COUNT(*) FROM state_pages) AS pages, (SELECT MAX(max(first_seq, COALESCE(last_seq, 0), COALESCE(tail_last, 0))) FROM log_turns) AS events, (SELECT COUNT(*) FROM log_turns WHERE status = 'completed') AS completed, (SELECT COUNT(*) FROM log_turns WHERE status IN ('queued', 'running')) AS unfinished");
+  const persisted = await durable.exec("SELECT (SELECT COUNT(*) FROM mws_gate) AS gates, (SELECT COUNT(*) FROM mws_spill) AS spilled, (SELECT COUNT(*) FROM mws_template) AS templates, (SELECT COUNT(*) FROM pending_turns) AS unfinished");
   if (persisted[0].unfinished !== 0) throw new Error("Durable queue did not drain");
+  // Last, in a session of its own: a provider that rejects every call fails the turn after one call,
+  // and submitting the same request again answers the saved failure without calling the model.
+  {
+    const rejectedBase = "http://worker/sessions/rejected-" + Date.now() + "/turns";
+    failNext = true;
+    const submitted = await request(rejectedBase, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
+    if (submitted.status !== 202) throw new Error("Rejected submit answered " + submitted.status + ": " + await submitted.text());
+    let failed;
+    await until(async () => { failed = await (await request(rejectedBase + "/provider-rejection")).json(); return ["failed", "completed", "cancelled"].includes(failed.status); }, "A turn whose model call the provider rejected never failed (" + JSON.stringify(failed) + ", " + rejected + " rejected calls)");
+    if (failed.status !== "failed" || rejected !== 1) throw new Error("Provider rejection: " + JSON.stringify({ status: failed.status, rejected }));
+    const replay = await request(rejectedBase, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
+    if (replay.status !== 200 || rejected !== 1) throw new Error("Saved provider rejection called the model");
+    failNext = false;
+  }
   const report = { runtime: "local workerd with a mock AI Gateway binding", model: "mock Opus 5.5 and Sol SSE", warm, measurements, modelCalls, outageModelCalls, codexRequests, persisted };
   writeFileSync("output/local-measurement.json", JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
