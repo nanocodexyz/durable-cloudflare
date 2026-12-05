@@ -189,7 +189,7 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
         name: "nanocode",
         modules: modules(front),
         durableObjects: objects(held, split || lite ? "objects" : undefined),
-        serviceBindings: services,
+        serviceBindings: split || lite ? services : { ...services, SELF: "nanocode" },
         ...shared,
       },
       {

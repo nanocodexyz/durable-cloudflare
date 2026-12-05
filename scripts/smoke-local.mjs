@@ -17,6 +17,7 @@ const PYTHON = [
 const CODE = "await tools.Write({ file_path: 'smoke.py', content: " + JSON.stringify(PYTHON) + " }); const ran = await tools.Bash({ command: 'python3 smoke.py && cat from-shell.txt' }); text(ran.stdout ?? ran.output ?? JSON.stringify(ran));";
 
 let modelCalls = 0;
+let rejected = 0;
 const results = [];
 const sse = events => new Response(events.map(([event, data]) => "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n").join(""), { headers: { "content-type": "text/event-stream" } });
 const start = input => ["message_start", { type: "message_start", message: { id: "message-" + modelCalls, type: "message", role: "assistant", model: input.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 0 } } }];
@@ -39,7 +40,12 @@ function model(input) {
 const provider = async request => {
   if (new URL(request.url).hostname !== "provider.invalid") throw new Error("unexpected outbound " + request.url);
   modelCalls++;
-  return model(await request.json());
+  const input = await request.json();
+  if (JSON.stringify(input.messages).includes("REJECT_400")) {
+    rejected++;
+    return Response.json({ type: "error", error: { type: "invalid_request_error", message: "prompt is too long" } }, { status: 400 });
+  }
+  return model(input);
 };
 
 const lite = process.env.NANOCODE_LITE === "1";
@@ -72,6 +78,19 @@ try {
   check("turn completed", turn.status === "completed", turn);
   const output = results[0] ?? "";
   check("python3 ran its subprocess and os.system on the workspace", output.includes("child=written by python status=0 shell=written by the shell") && output.trim().endsWith("written by the shell"), output);
+  const rejectedBase = "http://worker/sessions/" + session + "-rejected/turns";
+  const refused = await mf.dispatchFetch(rejectedBase, { method: "POST", headers, body: JSON.stringify({ request_id: "rejected", prompt: "REJECT_400" }) });
+  check("rejected turn accepted with 202", refused.status === 202, { status: refused.status, body: await refused.text() });
+  let failed;
+  for (let i = 0; i < 200; i++) {
+    failed = await (await mf.dispatchFetch(rejectedBase + "/rejected", { headers })).json();
+    if (failed.status !== "queued" && failed.status !== "running") break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  const again = await mf.dispatchFetch(rejectedBase, { method: "POST", headers, body: JSON.stringify({ request_id: "rejected", prompt: "REJECT_400" }) });
+  await again.text();
+  check("a turn the provider rejects with 400 fails after one model call", failed.status === "failed" && again.status === 200 && rejected === 1, { failed, again: again.status, rejected });
   const local = served["public/nanocode-ts/python.data"] ?? 0, remote = served["public-python/nanocode-ts/python.data"] ?? 0;
   check(python ? "python3 ran on the Python Worker" : "python3 ran in the session's isolate", python ? remote > 0 && local === 0 : local > 0 && remote === 0, served);
 } finally {

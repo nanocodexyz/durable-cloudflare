@@ -163,6 +163,20 @@ try {
     outageModelCalls = modelCalls - callsBeforeOutage;
     await durable.exec("DROP TRIGGER measurement_outage");
     await complete("checkpoint-recovery", start);
+    // In a session of its own: a provider that rejects every call fails the turn after one call,
+    // and submitting the same request again answers the saved failure without calling the model.
+    {
+      const rejectedBase = "http://worker/sessions/rejected-" + Date.now() + "/turns";
+      failNext = true;
+      const submitted = await request(rejectedBase, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
+      if (submitted.status !== 202) throw new Error("Rejected submit answered " + submitted.status + ": " + await submitted.text());
+      let failed;
+      await until(async () => { failed = await (await request(rejectedBase + "/provider-rejection")).json(); return ["failed", "completed", "cancelled"].includes(failed.status); }, "A turn whose model call the provider rejected never failed (" + JSON.stringify(failed) + ", " + rejected + " rejected calls)");
+      if (failed.status !== "failed" || rejected !== 1) throw new Error("Provider rejection: " + JSON.stringify({ status: failed.status, rejected }));
+      const replay = await request(rejectedBase, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
+      if (replay.status !== 200 || rejected !== 1) throw new Error("Saved provider rejection called the model");
+      failNext = false;
+    }
     interruptNext = true;
     const calls = modelCalls;
     await submit("interrupted");
@@ -231,20 +245,6 @@ try {
   const durable = await storage();
   const persisted = await durable.exec("SELECT (SELECT COUNT(*) FROM mws_gate) AS gates, (SELECT COUNT(*) FROM mws_spill) AS spilled, (SELECT COUNT(*) FROM mws_template) AS templates, (SELECT COUNT(*) FROM pending_turns) AS unfinished");
   if (persisted[0].unfinished !== 0) throw new Error("Durable queue did not drain");
-  // Last, in a session of its own: a provider that rejects every call fails the turn after one call,
-  // and submitting the same request again answers the saved failure without calling the model.
-  {
-    const rejectedBase = "http://worker/sessions/rejected-" + Date.now() + "/turns";
-    failNext = true;
-    const submitted = await request(rejectedBase, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
-    if (submitted.status !== 202) throw new Error("Rejected submit answered " + submitted.status + ": " + await submitted.text());
-    let failed;
-    await until(async () => { failed = await (await request(rejectedBase + "/provider-rejection")).json(); return ["failed", "completed", "cancelled"].includes(failed.status); }, "A turn whose model call the provider rejected never failed (" + JSON.stringify(failed) + ", " + rejected + " rejected calls)");
-    if (failed.status !== "failed" || rejected !== 1) throw new Error("Provider rejection: " + JSON.stringify({ status: failed.status, rejected }));
-    const replay = await request(rejectedBase, { method: "POST", body: JSON.stringify({ request_id: "provider-rejection", prompt }) });
-    if (replay.status !== 200 || rejected !== 1) throw new Error("Saved provider rejection called the model");
-    failNext = false;
-  }
   const report = { runtime: "local workerd with a mock AI Gateway binding", model: "mock Opus 5.5 and Sol SSE", warm, measurements, modelCalls, outageModelCalls, codexRequests, persisted };
   writeFileSync("output/local-measurement.json", JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
