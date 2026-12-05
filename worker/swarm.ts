@@ -27,5 +27,5 @@ const nanocode = App.create<Env>({
 export const { AgentSession } = nanocode;
 
 export default {
-  fetch: (request, env, ctx) => nanocode.fetch(request, env, ctx),
+  fetch: (request, env) => nanocode.fetch(request, env),
 } satisfies ExportedHandler<Env>;
