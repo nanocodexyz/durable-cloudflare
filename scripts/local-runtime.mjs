@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, mkdirSync, mkdtempSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
+import { extname, relative, resolve, sep } from "node:path";
 
 export const LOCAL_TOKEN = "local-measurement";
 export const GATEWAY_KEY = "local-provider";
 
 const GATEWAY = `export default { fetch(request) { return fetch(request); } };`;
 
-function shim(entry, wallet, listings) {
-  return `import worker, { AgentSession as Session } from "./${entry}";
-export { SessionPool } from "./${entry}";
-${wallet ? `export { Wallet } from "./${entry}";` : ""}
-${listings ? `export { McpListings } from "./${entry}";` : ""}
+// The script's own exports pass through; AgentSession, when the script holds it, gets the SQL and idle
+// counters, and the default handler gets the local AI binding.
+function shim(entry, exports) {
+  const session = exports.includes("AgentSession");
+  const others = exports.filter(name => name !== "AgentSession" && name !== "default");
+  return `import worker${session ? ", { AgentSession as Session }" : ""} from "./${entry}";
+${others.length ? `export { ${others.join(", ")} } from "./${entry}";` : ""}
 function gateway(upstream) {
   return {
     async run(request, options) {
@@ -76,7 +78,7 @@ function counted(storage) {
   read.uncounted = operation => { paused = true; try { return operation(); } finally { paused = false; } };
   return read;
 }
-export class AgentSession extends Session {
+${session ? `export class AgentSession extends Session {
   constructor(ctx, env) {
     const sql = counted(ctx.storage);
     const waitUntil = ctx.waitUntil.bind(ctx);
@@ -93,24 +95,53 @@ export class AgentSession extends Session {
     if (new URL(request.url).pathname !== "/internal/metrics" || response.status !== 200) return response;
     return Response.json({ ...await response.json(), sql: this.sqlTotals(), idle: { timers_ms: pendingTimers(), wait_until: this.waiting.count } });
   }
-}
-export default { fetch(request, env, ctx) { return worker.fetch(request, local(env), ctx); }, scheduled(controller, env, ctx) { return worker.scheduled(controller, local(env), ctx); } };
+}` : ""}
+export default { fetch(request, env, ctx) { return worker.fetch(request, local(env), ctx); }, scheduled(controller, env, ctx) { return worker.scheduled?.(controller, local(env), ctx); } };
 `;
 }
 
-const wallets = contents => /export\s*\{[^}]*\bWallet\b[^}]*\}/.test(contents);
-const listings = contents => /export\s*\{[^}]*\bMcpListings\b[^}]*\}/.test(contents);
+// The names a compiled Worker exports: wrangler's output ends in export { local as Name, ... }.
+function exportsOf(contents) {
+  return [...contents.matchAll(/export\s*\{([^}]*)\}/g)].flatMap(match => match[1].split(",").map(item => item.trim().split(/\s+as\s+/).pop()).filter(Boolean));
+}
 
-const entryOf = directory => `${directory}/${readdirSync(directory).find(file => file.endsWith(".js"))}`;
+function compiled(directory) {
+  const scripts = readdirSync(directory).filter(file => file.endsWith(".js"));
+  if (scripts.length !== 1) throw new Error(`Expected one compiled Worker in ${directory}; run npm run dry-run`);
+  const contents = readFileSync(`${directory}/${scripts[0]}`, "utf8");
+  return { file: scripts[0], contents, exports: exportsOf(contents) };
+}
 
 function modules(directory) {
-  const files = readdirSync(directory);
-  const scripts = files.filter(file => file.endsWith(".js"));
-  if (scripts.length !== 1) throw new Error(`Expected one compiled Worker in ${directory}; run npm run dry-run`);
-  const path = `${directory}/${scripts[0]}`;
-  const contents = readFileSync(path, "utf8");
+  const { file: entry, contents, exports } = compiled(directory);
   const imports = [...contents.matchAll(/from\s*["']\.\/([^"']+\.wasm)["']/g)].map(match => match[1]);
-  return [{ type: "ESModule", path: `${directory}/local-shim.mjs`, contents: shim(scripts[0], wallets(contents), listings(contents)) }, { type: "ESModule", path, contents }, ...[...new Set(imports)].map(file => ({ type: "CompiledWasm", path: `${directory}/${file}`, contents: readFileSync(process.env.NANOCODE_WASM_PATH ?? `${directory}/${file}`) }))];
+  return [{ type: "ESModule", path: `${directory}/local-shim.mjs`, contents: shim(entry, exports) }, { type: "ESModule", path: `${directory}/${entry}`, contents }, ...[...new Set(imports)].map(file => ({ type: "CompiledWasm", path: `${directory}/${file}`, contents: readFileSync(process.env.NANOCODE_WASM_PATH ?? `${directory}/${file}`) }))];
+}
+
+// The Durable Object bindings of wrangler.jsonc, bound to whichever local script exports each class.
+// RelayContainer is a container, which the local runtime does not run.
+const OBJECTS = { SESSIONS: "AgentSession", HAND_RELAYS: "HandRelay", PUBLIC_LIMITS: "PublicLimit", MCP_LISTINGS: "McpListings", WALLETS: "Wallet", PLANS: "PlanVault", SESSION_POOL: "SessionPool" };
+
+function objects(exports, scriptName) {
+  return Object.fromEntries(Object.entries(OBJECTS).filter(([, className]) => exports.includes(className)).map(([binding, className]) => [binding, { className, useSQLite: true, ...(scriptName ? { scriptName } : {}) }]));
+}
+
+const TYPES = { ".css": "text/css", ".data": "application/octet-stream", ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
+
+// env.ASSETS: the files under a directory, as the assets binding serves them (/claude is claude.html).
+// served counts each directory's files served, so a run can tell which script loaded python.data.
+export const served = {};
+function assets(directory) {
+  const root = resolve(directory);
+  return request => {
+    const path = resolve(root, "." + decodeURIComponent(new URL(request.url).pathname));
+    if (path !== root && !path.startsWith(root + sep)) return new Response("not found", { status: 404 });
+    const file = [path, path + ".html", resolve(path, "index.html")].find(candidate => existsSync(candidate) && statSync(candidate).isFile());
+    if (!file) return new Response("not found", { status: 404 });
+    const name = directory + "/" + relative(root, file);
+    served[name] = (served[name] ?? 0) + 1;
+    return new Response(request.method === "HEAD" ? null : readFileSync(file), { headers: { "content-type": TYPES[extname(file)] ?? "application/octet-stream" } });
+  };
 }
 
 const MCP_HOSTS = new Set(["gateway.tempo-dev.workers.dev", "mercator.sh"]);
@@ -133,21 +164,31 @@ async function offline(request) {
   throw new Error("The Worker attempted direct outbound network access");
 }
 
-export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy" } = {}) {
+// Every script of the deployment, as wrangler builds them with npm run dry-run (output/deploy), or with
+// NANOCODE_SPLIT=1 the split deployment's Worker and objects script (npm run dry-run:split: output/front,
+// output/objects), and with NANOCODE_PYTHON=1 python3 on the opt-in Python Worker (npm run dry-run:python:
+// output/python) over PYTHON. Each Durable Object binding goes to the script that exports its class.
+export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT === "1", python = process.env.NANOCODE_PYTHON === "1" } = {}) {
   mkdirSync("output", { recursive: true });
+  const front = split ? "output/front" : bundle;
+  const held = compiled(split ? "output/objects" : bundle).exports;
+  const shared = {
+    compatibilityDate: "2026-10-16",
+    kvNamespaces: ["MCP_LISTINGS_KV"],
+    bindings: { AI_GATEWAY_ID: "local", ACCESS_TOKEN_SHA256: createHash("sha256").update(LOCAL_TOKEN).digest("hex"), MODEL_AUTH: "api_key", KEY_SECRET: "local-key-secret", PLAN_SECRET: "local-plan-secret", RECOVERY_DELAY_MS: "1000", EVENT_PAGE_SIZE: "128", EVENT_TAIL_BYTES: "4194304", EVENT_COALESCE_MS: "100", MODEL_SOCKET_LINGER_MS: "0", RUNTIME_MEMORY_BUDGET_BYTES: "67108864", EVENT_STREAM_KEEPALIVE_MS: "100", REMOTE_MAX_FRAME_BYTES: "1048576", REMOTE_TIMEOUT_MS: "30000", MCP_LISTING_CACHE_TTL_S: "300", ...(python ? { PYTHON_REMOTE: "1" } : {}), ...agent },
+    outboundService: offline,
+  };
+  const services = { GATEWAY_UPSTREAM: "gateway-upstream", ASSETS: assets("public"), ...(python ? { PYTHON: { name: "python", entrypoint: "Python" } } : {}) };
   return {
     unsafeInspectDurableObjects: true,
     resourcePersistencePath: persistence ?? resolve(mkdtempSync("output/local-state-")),
     workers: [
       {
         name: "nanocode",
-        modules: modules(bundle),
-        compatibilityDate: "2026-10-16",
-        durableObjects: { SESSIONS: { className: "AgentSession", useSQLite: true }, ...(wallets(readFileSync(entryOf(bundle), "utf8")) ? { WALLETS: { className: "Wallet", useSQLite: true } } : {}), ...(listings(readFileSync(entryOf(bundle), "utf8")) ? { MCP_LISTINGS: { className: "McpListings", useSQLite: true } } : {}) },
-        serviceBindings: { GATEWAY_UPSTREAM: "gateway-upstream" },
-        kvNamespaces: ["MCP_LISTINGS_KV"],
-        bindings: { AI_GATEWAY_ID: "local", ACCESS_TOKEN_SHA256: createHash("sha256").update(LOCAL_TOKEN).digest("hex"), MODEL_AUTH: "api_key", RECOVERY_DELAY_MS: "1000", EVENT_PAGE_SIZE: "128", EVENT_TAIL_BYTES: "4194304", EVENT_COALESCE_MS: "100", MODEL_SOCKET_LINGER_MS: "0", RUNTIME_MEMORY_BUDGET_BYTES: "67108864", EVENT_STREAM_KEEPALIVE_MS: "100", REMOTE_MAX_FRAME_BYTES: "1048576", REMOTE_TIMEOUT_MS: "30000", MCP_LISTING_CACHE_TTL_S: "300", ...agent },
-        outboundService: offline,
+        modules: modules(front),
+        durableObjects: objects(held, split ? "objects" : undefined),
+        serviceBindings: services,
+        ...shared,
       },
       {
         name: "gateway-upstream",
@@ -155,6 +196,19 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
         compatibilityDate: "2026-10-16",
         ...(provider ? { outboundService: provider } : {}),
       },
+      ...(split ? [{
+        name: "objects",
+        modules: modules("output/objects"),
+        durableObjects: objects(held),
+        serviceBindings: { ...services, FRONT: "nanocode", RUNNER: { name: "nanocode", entrypoint: "SessionRunner" } },
+        ...shared,
+      }] : []),
+      ...(python ? [{
+        name: "python",
+        modules: modules("output/python"),
+        compatibilityDate: "2026-10-16",
+        serviceBindings: { ASSETS: assets("public-python") },
+      }] : []),
       ...workers,
     ],
   };

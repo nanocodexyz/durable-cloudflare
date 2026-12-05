@@ -1,0 +1,79 @@
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { performance } from "node:perf_hooks";
+import { LOCAL_TOKEN, localOptions, served } from "./local-runtime.mjs";
+
+// One local run of every script: the health route, a wallet route (secrets in the Wallet object) and a
+// turn whose tool call runs python3 with a subprocess and os.system on the session's workspace.
+// node scripts/smoke-local.mjs (output/deploy), NANOCODE_SPLIT=1 for the split deployment, and
+// NANOCODE_PYTHON=1 for python3 on the Python Worker.
+
+const PYTHON = [
+  "import os, subprocess",
+  "open('from-python.txt', 'w').write('written by python')",
+  "child = subprocess.run(['cat', 'from-python.txt'], capture_output=True, text=True)",
+  "status = os.system('echo written by the shell > from-shell.txt')",
+  "print('child=' + child.stdout + ' status=' + str(status) + ' shell=' + open('from-shell.txt').read().strip())",
+].join("\n");
+const CODE = "await tools.Write({ file_path: 'smoke.py', content: " + JSON.stringify(PYTHON) + " }); const ran = await tools.Bash({ command: 'python3 smoke.py && cat from-shell.txt' }); text(ran.stdout ?? ran.output ?? JSON.stringify(ran));";
+
+let modelCalls = 0;
+const results = [];
+const sse = events => new Response(events.map(([event, data]) => "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n").join(""), { headers: { "content-type": "text/event-stream" } });
+const start = input => ["message_start", { type: "message_start", message: { id: "message-" + modelCalls, type: "message", role: "assistant", model: input.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 8, output_tokens: 0 } } }];
+const block = (index, content, delta, stop) => [
+  ["content_block_start", { type: "content_block_start", index, content_block: content }],
+  ["content_block_delta", { type: "content_block_delta", index, delta }],
+  ["content_block_stop", { type: "content_block_stop", index }],
+  ["message_delta", { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 4 } }],
+  ["message_stop", { type: "message_stop" }],
+];
+
+function model(input) {
+  const last = input.messages.at(-1);
+  const result = Array.isArray(last.content) ? last.content.find(part => part.type === "tool_result") : undefined;
+  if (!result) return sse([start(input), ...block(0, { type: "tool_use", id: "toolu_smoke_" + modelCalls, name: "exec", input: {} }, { type: "input_json_delta", partial_json: JSON.stringify({ code: CODE }) }, "tool_use")]);
+  results.push(typeof result.content === "string" ? result.content : result.content.map(part => part.text ?? "").join(""));
+  return sse([start(input), ...block(0, { type: "text", text: "" }, { type: "text_delta", text: "smoke-done" }, "end_turn")]);
+}
+
+const provider = async request => {
+  if (new URL(request.url).hostname !== "provider.invalid") throw new Error("unexpected outbound " + request.url);
+  modelCalls++;
+  return model(await request.json());
+};
+
+const python = process.env.NANOCODE_PYTHON === "1";
+const mode = (process.env.NANOCODE_SPLIT === "1" ? "split" : "single") + (process.env.NANOCODE_PYTHON === "1" ? " + python worker" : "");
+const begin = performance.now();
+const mf = new Miniflare(convertV4MiniflareOptions(localOptions({ provider })));
+const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };
+const checks = [];
+const check = (name, passed, detail) => { checks.push(passed); console.log((passed ? "PASS " : "FAIL ") + name + (passed ? "" : ": " + JSON.stringify(detail).slice(0, 1500))); };
+try {
+  await mf.ready;
+  console.log("mode " + mode + ", ready in " + Math.round(performance.now() - begin) + " ms");
+  const health = await mf.dispatchFetch("http://worker/health", { headers });
+  check("health", health.ok, health.status);
+  const me = await mf.dispatchFetch("http://worker/v1/me", { headers });
+  const meBody = await me.text();
+  check("wallet route reads the owner's wallet", me.ok && meBody.includes("secrets"), { status: me.status, body: meBody });
+  const session = "smoke-" + Date.now();
+  const turnStart = performance.now();
+  const submitted = await mf.dispatchFetch("http://worker/sessions/" + session + "/turns", { method: "POST", headers, body: JSON.stringify({ request_id: "smoke", prompt: "run the smoke script" }) });
+  check("turn accepted", [200, 202].includes(submitted.status), { status: submitted.status, body: await submitted.text() });
+  let turn;
+  for (let i = 0; i < 600; i++) {
+    turn = await (await mf.dispatchFetch("http://worker/sessions/" + session + "/turns/smoke", { headers })).json();
+    if (["completed", "failed", "cancelled"].includes(turn.status)) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  console.log("turn " + turn.status + " in " + Math.round(performance.now() - turnStart) + " ms");
+  check("turn completed", turn.status === "completed", turn);
+  const output = results[0] ?? "";
+  check("python3 ran its subprocess and os.system on the workspace", output.includes("child=written by python status=0 shell=written by the shell") && output.trim().endsWith("written by the shell"), output);
+  const local = served["public/nanocode-ts/python.data"] ?? 0, remote = served["public-python/nanocode-ts/python.data"] ?? 0;
+  check(python ? "python3 ran on the Python Worker" : "python3 ran in the session's isolate", python ? remote > 0 && local === 0 : local > 0 && remote === 0, served);
+} finally {
+  await mf.dispose();
+}
+if (checks.includes(false)) process.exit(1);
