@@ -1,5 +1,4 @@
 import * as ChildProcess from 'node:child_process'
-import * as Fs from 'node:fs'
 
 const repository = 'nanocodexyz/durable-cloudflare'
 const lock = 'heads/deploy-lock'
@@ -16,8 +15,6 @@ function run(command: string, args: readonly string[]) {
 }
 
 if (!deploy) throw new Error(`Unknown deployment target: ${target}`)
-if (!Fs.readFileSync('node_modules/nanocode-ts/package.json', 'utf8').includes('"./cloudflare/pool"'))
-  throw new Error('The Python and objects scripts need nanocode-ts 73e2df9 or later')
 if (run('git', ['branch', '--show-current']) !== 'master') throw new Error('Deploy from master')
 if (run('git', ['status', '--porcelain'])) throw new Error('Commit and push changes before deployment')
 
@@ -32,10 +29,6 @@ try {
   run('npm', ['run', 'build'])
   run('git', ['fetch', 'origin', 'master'])
   if (sha !== run('git', ['rev-parse', 'origin/master'])) throw new Error('Master changed during build. Restart deployment')
-  if (target === 'demo') {
-    run('npm', ['run', 'deploy:python:raw', '--', '--message', `${repository}@${sha}`])
-    run('npm', ['run', 'deploy:objects:raw', '--', '--message', `${repository}@${sha}`])
-  }
   run('npm', ['run', deploy, '--', '--message', `${repository}@${sha}`])
 } catch (error) {
   failure = error

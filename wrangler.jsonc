@@ -9,19 +9,18 @@
   "ai": { "binding": "AI" },
   "triggers": { "crons": ["* * * * *"] },
   "kv_namespaces": [{ "binding": "MCP_LISTINGS_KV" }],
-  "services": [{ "binding": "PYTHON", "service": "nanocode-cloudflare-durable-python" }],
   "ratelimits": [{ "name": "PUBLIC_RATE", "namespace_id": "4203", "simple": { "limit": 30, "period": 60 } }],
   "containers": [{ "class_name": "RelayContainer", "image": "./node_modules/nanocode-ts/relay.Dockerfile", "instance_type": "lite", "max_instances": 2 }],
   "durable_objects": {
     "bindings": [
       { "name": "SESSIONS", "class_name": "AgentSession" },
       { "name": "HAND_RELAYS", "class_name": "HandRelay" },
-      { "name": "PUBLIC_LIMITS", "class_name": "PublicLimit", "script_name": "nanocode-cloudflare-durable-objects" },
+      { "name": "PUBLIC_LIMITS", "class_name": "PublicLimit" },
       { "name": "MCP_LISTINGS", "class_name": "McpListings" },
-      { "name": "WALLETS", "class_name": "Wallet", "script_name": "nanocode-cloudflare-durable-objects" },
-      { "name": "PLANS", "class_name": "PlanVault", "script_name": "nanocode-cloudflare-durable-objects" },
+      { "name": "WALLETS", "class_name": "Wallet" },
+      { "name": "PLANS", "class_name": "PlanVault" },
       { "name": "RELAY", "class_name": "RelayContainer" },
-      { "name": "SESSION_POOL", "class_name": "SessionPool", "script_name": "nanocode-cloudflare-durable-objects" }
+      { "name": "SESSION_POOL", "class_name": "SessionPool" }
     ]
   },
   "migrations": [
