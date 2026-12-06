@@ -1,5 +1,4 @@
 import { Remote } from "nanocode-ts";
-import { PythonSci } from "nanocode-ts/bash";
 import { App, Gateway, Limit, Pool, Relay } from "nanocode-ts/cloudflare";
 import { Tempo } from "nanocode-ts/machines";
 import * as Account from "nanocode-ts/machines/server";
@@ -8,6 +7,7 @@ import { CLAUDE_MODELS, PLAN_MODELS, PUBLIC_MODELS } from "./models";
 import { charge } from "./tools";
 import { ACCOUNT, account, owner, visitor, VISITOR, wallets } from "./wallets";
 import pshModule from "nanocode-ts/psh.wasm";
+import pythonModule from "nanocode-ts/python.wasm";
 
 const THEMES = new Map([["claude", "/claude"], ["codex", "/chatgpt"], ["nanocode", "/nanocode"]]);
 const PUBLIC_ACCOUNT = "public";
@@ -65,12 +65,7 @@ async function onPlan(request: Request, env: Env, provider: unknown): Promise<bo
   return await env.PLANS.get(env.PLANS.idFromName(name)).signedIn(provider).catch(() => false);
 }
 
-// One Worker of this deployment. With pythonModule, python3 runs in this isolate unless PYTHON_REMOTE is
-// "1" and PYTHON is bound (worker/python.ts); without it the script holds no python.wasm (30 MB of its
-// 60 MB) and python3 runs only on the Python Worker over PYTHON.
-export function create(pythonModule?: WebAssembly.Module) {
-const remote = (env: Env) => env.PYTHON && (pythonModule === undefined || env.PYTHON_REMOTE === "1") ? { ...PythonSci.rpc(env.PYTHON), mode: "all" as const } : undefined;
-const nanocode = App.create<Env>({
+export const nanocode = App.create<Env>({
   activeCacheMs: 30_000,
   authenticate,
   egress: wallets.egress(env => Gateway.create(env.AI, { id: env.AI_GATEWAY_ID, serviceTier: env.OPENAI_SERVICE_TIER, firstByteMs: Number(env.MODEL_FIRST_BYTE_MS) || undefined })),
@@ -80,8 +75,7 @@ const nanocode = App.create<Env>({
   retainedTurns: 8,
   tools: charge,
   chaos: true,
-  gateSnapshots: true,
-  workspace: { psh: pshModule, pythonModule: pythonModule ?? false, pythonSci: remote },
+  workspace: { psh: pshModule, pythonModule },
   ...wallets.nanocode,
   ...(wallets.nanocode.mcp ? { mcp: { ...wallets.nanocode.mcp, store: env => ({ get: key => env.MCP_LISTINGS_KV.get(key, { cacheTtl: Number(env.MCP_LISTING_CACHE_TTL_S) }), put: (key, value, ttlMs) => env.MCP_LISTINGS_KV.put(key, value, { expirationTtl: Math.max(60, Math.ceil(ttlMs / 1000)) }) }) } } : {}),
 });
@@ -89,7 +83,7 @@ const nanocode = App.create<Env>({
 let loaded: number | undefined;
 let served = 0;
 
-const handler = {
+export const handler = {
   async scheduled(_controller, env) {
     await Pool.warm(env.SESSION_POOL);
   },
@@ -116,5 +110,3 @@ const handler = {
     return timed;
   },
 } satisfies ExportedHandler<Env>;
-return { handler, nanocode };
-}

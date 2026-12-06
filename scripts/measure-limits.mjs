@@ -37,7 +37,7 @@ const provider = async request => {
 };
 
 const persistence = resolve(mkdtempSync("output/local-state-"));
-const options = () => convertV4MiniflareOptions(localOptions({ provider, persistence, agent: { RECOVERY_DELAY_MS: "500" } }));
+const options = () => convertV4MiniflareOptions(localOptions({ provider, persistence, agent: {} }));
 let mf = new Miniflare(options());
 const authorization = `Bearer ${LOCAL_TOKEN}`;
 const assertions = [];

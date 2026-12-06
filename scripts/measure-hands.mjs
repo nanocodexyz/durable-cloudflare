@@ -118,7 +118,7 @@ const outbound = async request => {
 };
 
 const buildMs = process.env.HANDS_SKIP_BUILD ? 0 : buildHand();
-const options = localOptions({ persistence, agent: { RECOVERY_DELAY_MS: String(recoveryMs), REMOTE_MAX_FRAME_BYTES: String(policy.max_frame_bytes), REMOTE_TIMEOUT_MS: String(policy.timeout_ms) } });
+const options = localOptions({ persistence, agent: {} });
 options.workers[1].outboundService = outbound;
 const mf = new Miniflare(convertV4MiniflareOptions(options));
 const name = `hands-${Date.now()}`;

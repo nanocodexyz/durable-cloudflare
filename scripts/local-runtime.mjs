@@ -8,11 +8,12 @@ export const GATEWAY_KEY = "local-provider";
 const GATEWAY = `export default { fetch(request) { return fetch(request); } };`;
 
 // The script's own exports pass through; AgentSession, when the script holds it, gets the SQL and idle
-// counters, and the default handler gets the local AI binding.
+// counters, and the default handler and SessionRunner get the local AI binding.
 function shim(entry, exports) {
   const session = exports.includes("AgentSession");
-  const others = exports.filter(name => name !== "AgentSession" && name !== "default");
-  return `import worker${session ? ", { AgentSession as Session }" : ""} from "./${entry}";
+  const runner = exports.includes("SessionRunner");
+  const others = exports.filter(name => name !== "AgentSession" && name !== "SessionRunner" && name !== "default");
+  return `import worker${session ? ", { AgentSession as Session }" : ""}${runner ? ", { SessionRunner as Runner }" : ""} from "./${entry}";
 ${others.length ? `export { ${others.join(", ")} } from "./${entry}";` : ""}
 function gateway(upstream) {
   return {
@@ -96,6 +97,7 @@ ${session ? `export class AgentSession extends Session {
     return Response.json({ ...await response.json(), sql: this.sqlTotals(), idle: { timers_ms: pendingTimers(), wait_until: this.waiting.count } });
   }
 }` : ""}
+${runner ? "export class SessionRunner extends Runner { constructor(ctx, env) { super(ctx, local(env)); } }" : ""}
 export default { fetch(request, env, ctx) { return worker.fetch(request, local(env), ctx); }, scheduled(controller, env, ctx) { return worker.scheduled?.(controller, local(env), ctx); } };
 `;
 }
@@ -166,21 +168,18 @@ async function offline(request) {
 
 // Every script of the deployment, as wrangler builds them with npm run dry-run (output/deploy), or with
 // NANOCODE_SPLIT=1 the split deployment's Worker and objects script (npm run dry-run:split: output/front,
-// output/objects), and with NANOCODE_PYTHON=1 python3 on the opt-in Python Worker (npm run dry-run:python:
-// output/python) over PYTHON; NANOCODE_LITE=1 is the split deployment with the Worker built without
-// python.wasm (npm run dry-run:front-lite: output/front-lite) and the Python Worker. Each Durable Object
-// binding goes to the script that exports its class.
-export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT === "1", lite = process.env.NANOCODE_LITE === "1", python = lite || process.env.NANOCODE_PYTHON === "1" } = {}) {
+// output/objects). Each Durable Object binding goes to the script that exports its class.
+export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT === "1" } = {}) {
   mkdirSync("output", { recursive: true });
-  const front = lite ? "output/front-lite" : split ? "output/front" : bundle;
-  const held = compiled(split || lite ? "output/objects" : bundle).exports;
+  const front = split ? "output/front" : bundle;
+  const held = compiled(split ? "output/objects" : bundle).exports;
   const shared = {
     compatibilityDate: "2026-10-16",
     kvNamespaces: ["MCP_LISTINGS_KV"],
-    bindings: { AI_GATEWAY_ID: "local", ACCESS_TOKEN_SHA256: createHash("sha256").update(LOCAL_TOKEN).digest("hex"), MODEL_AUTH: "api_key", KEY_SECRET: "local-key-secret", PLAN_SECRET: "local-plan-secret", RECOVERY_DELAY_MS: "1000", EVENT_PAGE_SIZE: "128", EVENT_TAIL_BYTES: "4194304", EVENT_COALESCE_MS: "100", MODEL_SOCKET_LINGER_MS: "0", RUNTIME_MEMORY_BUDGET_BYTES: "67108864", EVENT_STREAM_KEEPALIVE_MS: "100", REMOTE_MAX_FRAME_BYTES: "1048576", REMOTE_TIMEOUT_MS: "30000", MCP_LISTING_CACHE_TTL_S: "300", ...(python ? { PYTHON_REMOTE: "1" } : {}), ...agent },
+    bindings: { AI_GATEWAY_ID: "local", ACCESS_TOKEN_SHA256: createHash("sha256").update(LOCAL_TOKEN).digest("hex"), KEY_SECRET: "local-key-secret", PLAN_SECRET: "local-plan-secret", MCP_LISTING_CACHE_TTL_S: "300", ...agent },
     outboundService: offline,
   };
-  const services = { GATEWAY_UPSTREAM: "gateway-upstream", ASSETS: assets("public"), ...(python ? { PYTHON: { name: "python", entrypoint: "Python" } } : {}) };
+  const services = { GATEWAY_UPSTREAM: "gateway-upstream", ASSETS: assets("public") };
   return {
     unsafeInspectDurableObjects: true,
     resourcePersistencePath: persistence ?? resolve(mkdtempSync("output/local-state-")),
@@ -188,8 +187,8 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
       {
         name: "nanocode",
         modules: modules(front),
-        durableObjects: objects(held, split || lite ? "objects" : undefined),
-        serviceBindings: split || lite ? services : { ...services, SELF: "nanocode" },
+        durableObjects: objects(held, split ? "objects" : undefined),
+        serviceBindings: split ? services : { ...services, SELF: "nanocode" },
         ...shared,
       },
       {
@@ -198,18 +197,12 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
         compatibilityDate: "2026-10-16",
         ...(provider ? { outboundService: provider } : {}),
       },
-      ...(split || lite ? [{
+      ...(split ? [{
         name: "objects",
         modules: modules("output/objects"),
         durableObjects: objects(held),
         serviceBindings: { ...services, FRONT: "nanocode", RUNNER: { name: "nanocode", entrypoint: "SessionRunner" } },
         ...shared,
-      }] : []),
-      ...(python ? [{
-        name: "python",
-        modules: modules("output/python"),
-        compatibilityDate: "2026-10-16",
-        serviceBindings: { ASSETS: assets("public-python") },
       }] : []),
       ...workers,
     ],

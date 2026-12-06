@@ -72,7 +72,7 @@ function deltas(value) {
 
 const finished = value => value && typeof value === "object" && (value.type === "result" || Object.values(value).some(finished));
 
-const options = localOptions({ provider, persistence: resolve(mkdtempSync("output/local-state-")), agent: values.coalesce === undefined ? {} : { EVENT_COALESCE_MS: values.coalesce } });
+const options = localOptions({ provider, persistence: resolve(mkdtempSync("output/local-state-")), agent: values.coalesce === undefined ? {} : {  } });
 const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };
 let mf;
 

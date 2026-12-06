@@ -6,7 +6,7 @@ import { LOCAL_TOKEN, localOptions } from "./local-runtime.mjs";
 
 // A session's reopen after its isolate went away: TURNS turns (each one tool call and a reply), then a
 // fresh workerd on the same storage takes one more turn. Prints that turn's time and the session
-// object's SQL rows read for it. GATE_SNAPSHOT_GATES=<n> turns on the snapshot at turn end.
+// object's SQL rows read for it.
 // node scripts/measure-reopen.mjs [turns]
 
 const TURNS = Number(process.argv[2] ?? 40);
@@ -29,13 +29,13 @@ const provider = async request => {
   return reply(input, { type: "text", text: "" }, { type: "text_delta", text: "reply " + calls + " " + "y".repeat(1000) }, "end_turn");
 };
 
-const agent = process.env.GATE_SNAPSHOT_GATES ? { GATE_SNAPSHOT_GATES: process.env.GATE_SNAPSHOT_GATES } : {};
+const agent = {};
 const persistence = resolve(mkdtempSync("output/local-state-"));
 const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };
 const session = "reopen-" + Date.now();
 const base = "http://worker/sessions/" + session + "/turns";
 const objectName = JSON.stringify(["owner", session]);
-const OBJECTS = process.env.NANOCODE_SPLIT === "1" || process.env.NANOCODE_LITE === "1" ? "objects" : "nanocode";
+const OBJECTS = process.env.NANOCODE_SPLIT === "1" ? "objects" : "nanocode";
 
 async function turn(mf, id) {
   const start = performance.now();
@@ -74,4 +74,4 @@ for (let round = 0; round < 3; round++) {
   results.push({ ms: Math.round(ms), rows_read: after - before });
   await mf.dispose();
 }
-console.log(JSON.stringify({ turns: TURNS, snapshot_gates: process.env.GATE_SNAPSHOT_GATES ?? null, tables, warm, reopen: results }));
+console.log(JSON.stringify({ turns: TURNS, tables, warm, reopen: results }));

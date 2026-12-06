@@ -104,7 +104,7 @@ if (!process.env.HANDS_SKIP_BUILD) {
   const result = spawnSync("cargo", ["build", "--locked", "-p", "nanocode-cli", "--bin", "nanocode"], { cwd: sdk, stdio: "inherit" });
   if (result.status !== 0) throw new Error("nanocode build failed");
 }
-const options = localOptions({ persistence, agent: { RECOVERY_DELAY_MS: "1000", REMOTE_MAX_FRAME_BYTES: String(policy.max_frame_bytes), REMOTE_TIMEOUT_MS: String(policy.timeout_ms) } });
+const options = localOptions({ persistence, agent: {} });
 options.workers[1].outboundService = outbound;
 const mf = new Miniflare(convertV4MiniflareOptions(options));
 const name = "faults-" + Date.now();

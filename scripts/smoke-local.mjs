@@ -4,8 +4,7 @@ import { LOCAL_TOKEN, localOptions, served } from "./local-runtime.mjs";
 
 // One local run of every script: the health route, a wallet route (secrets in the Wallet object) and a
 // turn whose tool call runs python3 with a subprocess and os.system on the session's workspace.
-// node scripts/smoke-local.mjs (output/deploy), NANOCODE_SPLIT=1 for the split deployment, and
-// NANOCODE_PYTHON=1 for python3 on the Python Worker.
+// node scripts/smoke-local.mjs (output/deploy), or NANOCODE_SPLIT=1 for the split deployment.
 
 const PYTHON = [
   "import os, subprocess",
@@ -48,9 +47,7 @@ const provider = async request => {
   return model(input);
 };
 
-const lite = process.env.NANOCODE_LITE === "1";
-const python = lite || process.env.NANOCODE_PYTHON === "1";
-const mode = (lite ? "split, Worker without python.wasm" : process.env.NANOCODE_SPLIT === "1" ? "split" : "single") + (process.env.NANOCODE_PYTHON === "1" ? " + python worker" : "");
+const mode = process.env.NANOCODE_SPLIT === "1" ? "split" : "single";
 const begin = performance.now();
 const mf = new Miniflare(convertV4MiniflareOptions(localOptions({ provider })));
 const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };
@@ -91,8 +88,7 @@ try {
   const again = await mf.dispatchFetch(rejectedBase, { method: "POST", headers, body: JSON.stringify({ request_id: "rejected", prompt: "REJECT_400" }) });
   await again.text();
   check("a turn the provider rejects with 400 fails after one model call", failed.status === "failed" && again.status === 200 && rejected === 1, { failed, again: again.status, rejected });
-  const local = served["public/nanocode-ts/python.data"] ?? 0, remote = served["public-python/nanocode-ts/python.data"] ?? 0;
-  check(python ? "python3 ran on the Python Worker" : "python3 ran in the session's isolate", python ? remote > 0 && local === 0 : local > 0 && remote === 0, served);
+  check("python3 ran in the session's isolate", (served["public/nanocode-ts/python.data"] ?? 0) > 0, served);
 } finally {
   await mf.dispose();
 }

@@ -1,5 +1,4 @@
 import type { HandRelay, McpListings, PlanVault, PublicLimit, RelayContainer, SessionPool } from "nanocode-ts/cloudflare/objects";
-import type { PythonSci } from "nanocode-ts/bash";
 import type { Env as Machines } from "nanocode-ts/machines/cloudflare";
 
 export interface Env extends Machines.Env {
@@ -23,9 +22,6 @@ export interface Env extends Machines.Env {
   SESSION_POOL_KEEPALIVE_MS: string;
   SESSION_POOL_SIZE: string;
   PLAN_SECRET: string;
-  // python3 on nanocode-cloudflare-durable-python (wrangler.python.jsonc), used only when PYTHON_REMOTE is "1".
-  PYTHON?: PythonSci.Service;
-  PYTHON_REMOTE?: string;
   TEMPO_SPONSOR_KEY?: string;
   TEMPO_SPONSOR_ACCOUNT?: string;
 }

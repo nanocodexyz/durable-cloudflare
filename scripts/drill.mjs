@@ -53,7 +53,7 @@ let persistence;
 const headers = { authorization: `Bearer ${LOCAL_TOKEN}`, "content-type": "application/json" };
 
 function boot() {
-  const options = localOptions({ provider, agent: { RECOVERY_DELAY_MS: "200" }, persistence });
+  const options = localOptions({ provider, agent: {}, persistence });
   options.handleStructuredLogs = log => {
     const line = String(log.message ?? "");
     if (line.includes('{"charge"')) charges.push(JSON.parse(line.slice(line.indexOf('{"charge"'))).charge);

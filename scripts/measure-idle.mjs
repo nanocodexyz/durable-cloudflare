@@ -35,7 +35,7 @@ function codex() {
 
 const provider = async request => new URL(request.url).pathname === "/openai/v1/responses" ? (await request.json(), codex()) : claude(await request.json());
 const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };
-const mf = new Miniflare(convertV4MiniflareOptions(localOptions({ provider, agent: { MODEL_SOCKET_LINGER_MS: values.linger, RECOVERY_DELAY_MS: values.recovery } })));
+const mf = new Miniflare(convertV4MiniflareOptions(localOptions({ provider, agent: {} })));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(session) {

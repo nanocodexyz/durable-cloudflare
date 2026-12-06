@@ -345,7 +345,7 @@ try {
   check(spawned.state.ok?.session_id === root, "job session_id equals persisted SDK session UUID", { job: spawned.state.ok?.session_id, root });
   sampler();
   const before = await metrics();
-  await new Promise(resolve => setTimeout(resolve, 3 * Number(options.workers[0].bindings.RECOVERY_DELAY_MS)));
+  await new Promise(resolve => setTimeout(resolve, 3 * 5000));
   const later = await metrics();
   check(await marker() === 1, "background marker remains after turns completed");
   check((await sql("SELECT COUNT(*) AS count FROM log_turns WHERE status IN ('queued', 'running')"))[0].count === 0, "no unfinished turns while child is pending");
@@ -388,7 +388,7 @@ try {
   check(count(call => call.kind === "completion") === 2, "completion inference repeated once after interruption", count(call => call.kind === "completion"));
   check(count(call => call.kind === "completion_receipt" && !call.error && call.child_output) === 1, "recovered root continuation read the child's string output through list_agents once", calls.filter(call => call.kind === "completion_receipt"));
   const alarmsQuiet = (await metrics()).alarms;
-  await new Promise(resolve => setTimeout(resolve, 3 * Number(options.workers[0].bindings.RECOVERY_DELAY_MS)));
+  await new Promise(resolve => setTimeout(resolve, 3 * 5000));
   check((await metrics()).alarms === alarmsQuiet, "alarm stops after durable quiescence", { before: alarmsQuiet, after: (await metrics()).alarms });
 
   phase = "2c-new-root-job";

@@ -138,7 +138,7 @@ const provider = globalThis.faultProvider = async request => {
   return respond(kind, input, block);
 };
 
-const baseOptions = localOptions({ provider, agent: { RECOVERY_DELAY_MS: String(DELAY) } });
+const baseOptions = localOptions({ provider, agent: {} });
 let mf;
 let generation = 0;
 const authorization = `Bearer ${LOCAL_TOKEN}`;
@@ -769,7 +769,7 @@ async function backgroundRun(provider, size) {
 }
 
 function patched(patch) {
-  const options = localOptions({ provider: async request => globalThis.faultProvider(request), agent: { RECOVERY_DELAY_MS: String(DELAY) } });
+  const options = localOptions({ provider: async request => globalThis.faultProvider(request), agent: {} });
   const shim = options.workers[0].modules[0];
   const original = "this.sqlTotals = sql;";
   if (!shim.contents.includes(original)) throw new Error("the local shim changed; update the fault probes");
@@ -993,7 +993,7 @@ async function cellRun(provider) {
 }
 
 async function retentionRun(provider) {
-  const options = localOptions({ provider: async request => globalThis.faultProvider(request), agent: { RECOVERY_DELAY_MS: String(DELAY), RUNTIME_MEMORY_BUDGET_BYTES: "1" } });
+  const options = localOptions({ provider: async request => globalThis.faultProvider(request), agent: {} });
   const shim = options.workers[0].modules[0];
   const original = "return Response.json({ ...await response.json(), sql: this.sqlTotals(), idle: { timers_ms: pendingTimers(), wait_until: this.waiting.count } });";
   if (!shim.contents.includes(original)) throw new Error("the local shim changed; update the retention probe");
