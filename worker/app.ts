@@ -19,8 +19,19 @@ async function visiting(request: Request): Promise<string | null> {
   return await visitor(request) ?? (query ? await visitor(new Request(request.url, { headers: { [VISITOR]: query } })) : null);
 }
 
+const ownerChecks = new WeakMap<Request, Promise<boolean>>();
+
+function isOwner(request: Request, env: Env): Promise<boolean> {
+  let pending = ownerChecks.get(request);
+  if (!pending) {
+    pending = owner(request, env);
+    ownerChecks.set(request, pending);
+  }
+  return pending;
+}
+
 async function authenticate(request: Request, env: Env): Promise<string | null> {
-  if (await owner(request, env)) return ACCOUNT;
+  if (await isOwner(request, env)) return ACCOUNT;
   return env.CHAT_PUBLIC === "1" ? await visiting(request) ?? PUBLIC_ACCOUNT : null;
 }
 
@@ -85,7 +96,7 @@ let served = 0;
 
 export const handler = {
   async scheduled(_controller, env) {
-    await Pool.warm(env.SESSION_POOL);
+    if (env.SESSION_POOL) await Pool.warm(env.SESSION_POOL);
   },
   async fetch(request, env, ctx) {
     loaded ??= Date.now();
@@ -101,7 +112,7 @@ export const handler = {
     if ((request.method === "GET" || request.method === "HEAD") && pathname === "/how-it-works") return Response.redirect("https://nanocode.xyz/experiments/durable-nanocode-on-cloudflare", 308);
     if (request.method === "GET" && pathname === "/relay") return Relay.route(request, { namespace: env.HAND_RELAYS });
     const started = performance.now();
-    const refused = env.CHAT_PUBLIC === "1" && !(await owner(request, env)) ? await admit(request, env) : undefined;
+    const refused = env.CHAT_PUBLIC === "1" && !(await isOwner(request, env)) ? await admit(request, env) : undefined;
     const admitted = performance.now();
     const response = refused ?? await wallets.fetch(request, env) ?? await nanocode.fetch(request, env, ctx);
     if (response.webSocket || response.status === 101) return response;

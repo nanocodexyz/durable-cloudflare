@@ -17,7 +17,7 @@ export interface Env extends Machines.Env {
   MCP_LISTING_CACHE_TTL_S: string;
   PLANS: DurableObjectNamespace<PlanVault>;
   RELAY: DurableObjectNamespace<RelayContainer>;
-  SESSION_POOL: DurableObjectNamespace<SessionPool>;
+  SESSION_POOL?: DurableObjectNamespace<SessionPool>;
   SESSION_POOL_CACHED_NAMES: string;
   SESSION_POOL_KEEPALIVE_MS: string;
   SESSION_POOL_SIZE: string;
