@@ -71,11 +71,6 @@
         "name": "RELAY",
         "class_name": "RelayContainer",
         "script_name": "nanocode-cloudflare-durable"
-      },
-      {
-        "name": "SESSION_POOL",
-        "class_name": "SessionPool",
-        "script_name": "nanocode-cloudflare-durable"
       }
     ]
   },
