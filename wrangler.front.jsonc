@@ -15,6 +15,13 @@
   "ai": {
     "binding": "AI"
   },
+  "services": [
+    {
+      "binding": "SANDBOX",
+      "service": "nanocode-cloudflare-sandbox",
+      "entrypoint": "SandboxRunner"
+    }
+  ],
   "kv_namespaces": [
     {
       "binding": "MCP_LISTINGS_KV"

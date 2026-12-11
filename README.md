@@ -18,9 +18,11 @@
 
 Production uses the two-script split layout for low cold start and local Durable Object placement:
 
-- **`worker/front.ts`** (`wrangler.front.jsonc`): Edge Worker running `App.create()` (`worker/app.ts`), Code Mode, shell/git/Python, and SSE streaming in the caller's colo. Holds no secrets.
-- **`worker/objects.ts`** (`wrangler.objects.jsonc`): Zero-WASM Durable Objects script (`AgentSession`, `Wallet`, `PlanVault`, `RelayContainer`) that wakes in milliseconds in the caller's colo without a global `SESSION_POOL` hop.
-- **`worker/demo.ts`**: Public demo concerns (theme pages, public rate limits, GitHub archive proxy), kept separate from the minimal `worker/app.ts` integration.
+- **`worker/front.ts`** (`wrangler.front.jsonc`): Edge Worker running `App.create()` (`nanocode-ts/cloudflare/app`) with agent WASM only (~16 MiB, no `python.wasm`/`psh.wasm`/`interpreter.wasm`, 0 secrets).
+- **`worker/sandbox.ts`** (`wrangler.sandbox.jsonc`): Isolated workspace Worker (`nanocode-ts/cloudflare/sandbox`) hosting `psh.wasm` + `interpreter.wasm` + cached `SqlFileSystem`, woken lazily on bash/git/wasm tool calls (0 secrets).
+- **`worker/python.ts`** (`wrangler.python.jsonc`): Isolated Python Worker (`nanocode-ts/cloudflare/python`) hosting `python.wasm` + `python.data`, woken lazily on `python3` calls with its own 128 MiB isolate (0 secrets).
+- **`worker/objects.ts`** (`wrangler.objects.jsonc`): Zero-WASM Durable Objects script (~1.4 MiB, 5 ms startup) for local-colo `AgentSession`, `Wallet`, `PlanVault`, and `RelayContainer` (holds secrets).
+- **`worker/demo.ts`**: Public demo concerns (theme pages, public rate limits, GitHub archive proxy), kept separate from `worker/app.ts`.
 
 ## Run It
 

@@ -1,0 +1,32 @@
+// Isolated Sandbox Worker: holds psh.wasm + interpreter.wasm + cached SqlFileSystem (0 secrets), woken lazily on bash/wasm tool calls.
+{
+  "name": "nanocode-cloudflare-sandbox",
+  "main": "worker/sandbox.ts",
+  "workers_dev": false,
+  "compatibility_date": "2026-10-16",
+  "minify": true,
+  "services": [
+    {
+      "binding": "PYTHON",
+      "service": "nanocode-cloudflare-python",
+      "entrypoint": "PythonRunner"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SESSIONS",
+        "class_name": "AgentSession",
+        "script_name": "nanocode-cloudflare-durable"
+      },
+      {
+        "name": "WALLETS",
+        "class_name": "Wallet",
+        "script_name": "nanocode-cloudflare-durable"
+      }
+    ]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

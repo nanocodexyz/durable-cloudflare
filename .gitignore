@@ -20,6 +20,7 @@
 /public/chatgpt.css
 /public/claude.js
 /public/claude.css
-/public/nanocode-ts/
+/public/nanocode-ts
+public-python/
 
 /public/version.json

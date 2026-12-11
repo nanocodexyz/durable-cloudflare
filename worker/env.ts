@@ -1,7 +1,11 @@
 import type { HandRelay, McpListings, PlanVault, PublicLimit, RelayContainer, SessionPool } from "nanocode-ts/cloudflare/objects";
+import type * as Python from "nanocode-ts/cloudflare/python";
+import type * as Sandbox from "nanocode-ts/cloudflare/sandbox";
 import type { Env as Machines } from "nanocode-ts/machines/cloudflare";
 
 export interface Env extends Machines.Env {
+  PYTHON?: Python.Service;
+  SANDBOX?: Sandbox.Service;
   AI: Ai;
   ASSETS: Fetcher;
   AI_GATEWAY_ID: string;
