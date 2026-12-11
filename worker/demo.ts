@@ -63,53 +63,75 @@ export function serveDemoRoute(request: Request, env: Env): Promise<Response> | 
   return undefined;
 }
 
-export async function admitPublic(request: Request, env: Env): Promise<Response | undefined> {
-  if (env.CHAT_PUBLIC !== "1" || (await owner(request, env))) return undefined;
+export async function admitPublic(
+  request: Request,
+  env: Env,
+): Promise<{ refused?: Response; request: Request }> {
+  if (env.CHAT_PUBLIC !== "1" || (await owner(request, env))) return { request };
   const { pathname } = new URL(request.url);
-  if (pathname === "/health") return undefined;
-  if (!PUBLIC_ROUTE.test(pathname)) return refuse("this route needs the access token", 403);
+  if (pathname === "/health") return { request };
+  if (!PUBLIC_ROUTE.test(pathname)) return { refused: refuse("this route needs the access token", 403), request };
   if (
     /\/hands(?:\/[^/]+)?$/.test(pathname) &&
     request.headers.get("upgrade")?.toLowerCase() === "websocket" &&
     !Remote.bearerToken(request)?.startsWith("nch_")
   ) {
-    return refuse("hands attach with the session's hand token", 403);
+    return { refused: refuse("hands attach with the session's hand token", 403), request };
   }
-  if (!(await env.PUBLIC_RATE.limit({ key: Limit.client(request.headers.get("cf-connecting-ip")!) })).success) {
-    return refuse("too many requests, try again in a minute", 429);
+  const isReadOnlyPoll =
+    (request.method === "GET" || request.method === "HEAD") &&
+    /\/(?:events|files(?:\/.+)?)$/.test(pathname);
+  if (
+    !isReadOnlyPoll &&
+    !(await env.PUBLIC_RATE.limit({ key: Limit.client(request.headers.get("cf-connecting-ip")!) })).success
+  ) {
+    return { refused: refuse("too many requests, try again in a minute", 429), request };
   }
-  if (request.method !== "POST" || !/\/(?:turns|warm)$/.test(pathname)) return undefined;
-  const body = (await request.clone().json().catch(() => undefined)) as {
-    model?: unknown;
-    payer?: unknown;
-    prompt?: unknown;
-    provider?: unknown;
-    thinking?: unknown;
-  } | undefined;
+  if (request.method !== "POST" || !/\/(?:turns|warm)$/.test(pathname)) return { request };
+  const raw = await request.text();
+  const nextRequest = new Request(request.url, {
+    body: raw,
+    headers: request.headers,
+    method: request.method,
+  });
+  let body: { model?: unknown; payer?: unknown; prompt?: unknown; provider?: unknown; thinking?: unknown } | undefined;
+  try {
+    body = JSON.parse(raw) as typeof body;
+  } catch {
+    body = undefined;
+  }
   if (typeof body?.prompt === "string" && body.prompt.length > PUBLIC_PROMPT_CHARACTERS) {
-    return refuse(`prompts are limited to ${PUBLIC_PROMPT_CHARACTERS} characters`, 413);
+    return { refused: refuse(`prompts are limited to ${PUBLIC_PROMPT_CHARACTERS} characters`, 413), request: nextRequest };
   }
   const provider = body?.provider ?? "claude";
   const model = String(body?.model ?? (provider === "codex" ? "gpt-6.1-sol" : env.CLAUDE_MODEL ?? "claude-opus-5-5"));
   const payer = body?.payer;
-  if (payer === "wallet") return provider === "claude" || provider === "codex" ? undefined : refuse("provider is claude or codex", 400);
+  if (payer === "wallet") {
+    return {
+      refused: provider === "claude" || provider === "codex" ? undefined : refuse("provider is claude or codex", 400),
+      request: nextRequest,
+    };
+  }
   const open = PUBLIC_MODELS[model];
   const fits = open?.provider === provider && (body?.thinking === undefined || open.efforts.includes(String(body.thinking)));
-  const planned = payer === "plan" || (payer === undefined && !fits && (await onPlan(request, env, provider)));
+  const planned = payer === "plan" || (payer === undefined && !fits && (await onPlan(nextRequest, env, provider)));
   const catalog = payer === "plan" ? PLAN_MODELS : planned ? { ...PUBLIC_MODELS, ...PLAN_MODELS } : PUBLIC_MODELS;
   const allowed = catalog[model];
   if (!allowed || allowed.provider !== provider) {
-    return refuse(
-      payer === "plan"
-        ? `your plan serves ${Object.keys(catalog).join(", ")}`
-        : `this deployment serves ${Object.keys(catalog).join(", ")}, and more with Tempo ID or your own ChatGPT or Claude plan`,
-      403,
-    );
+    return {
+      refused: refuse(
+        payer === "plan"
+          ? `your plan serves ${Object.keys(catalog).join(", ")}`
+          : `this deployment serves ${Object.keys(catalog).join(", ")}, and more with Tempo ID or your own ChatGPT or Claude plan`,
+        403,
+      ),
+      request: nextRequest,
+    };
   }
   if (body?.thinking !== undefined && !allowed.efforts.includes(String(body.thinking))) {
-    return refuse(`${model} takes ${allowed.efforts.join(", ")}`, 403);
+    return { refused: refuse(`${model} takes ${allowed.efforts.join(", ")}`, 403), request: nextRequest };
   }
-  return undefined;
+  return { request: nextRequest };
 }
 
 let loaded: number | undefined;

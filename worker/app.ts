@@ -67,9 +67,9 @@ export function createApp(local?: LocalWorkspace) {
       const demo = serveDemoRoute(request, env);
       if (demo) return demo;
       const started = performance.now();
-      const refused = await admitPublic(request, env);
+      const { refused, request: forwarded } = await admitPublic(request, env);
       const admitted = performance.now();
-      const response = refused ?? (await wallets.fetch(request, env)) ?? (await nanocode.fetch(request, env, ctx));
+      const response = refused ?? (await wallets.fetch(forwarded, env)) ?? (await nanocode.fetch(forwarded, env, ctx));
       return withTiming(response, started, admitted);
     },
   } satisfies ExportedHandler<Env>;
