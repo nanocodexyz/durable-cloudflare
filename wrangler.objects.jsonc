@@ -15,6 +15,7 @@
   ],
   "containers": [
     {
+      "name": "nanocode-relaycontainer",
       "class_name": "RelayContainer",
       "image": "./node_modules/nanocode-ts/relay.Dockerfile",
       "instance_type": "lite",
