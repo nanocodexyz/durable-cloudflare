@@ -14,13 +14,22 @@
 - **No sandbox.** Code Mode cells run beside the agent in the object: bash on a workspace kept in the same SQLite, git, Python (nanocode-ts's python.wasm, in the same object) and WebAssembly.
 - **One module.** The runtime is [nanocode-ts](https://github.com/nanocodexyz/nanocode-ts), the Rust SDK compiled to WebAssembly. This repository holds the Worker, its tools and the page.
 
+## Architecture
+
+Production uses the two-script split layout for low cold start and local Durable Object placement:
+
+- **`worker/front.ts`** (`wrangler.front.jsonc`): Edge Worker running `App.create()` (`worker/app.ts`), Code Mode, shell/git/Python, and SSE streaming in the caller's colo. Holds no secrets.
+- **`worker/objects.ts`** (`wrangler.objects.jsonc`): Zero-WASM Durable Objects script (`AgentSession`, `Wallet`, `PlanVault`, `RelayContainer`) that wakes in milliseconds in the caller's colo without a global `SESSION_POOL` hop.
+- **`worker/demo.ts`**: Public demo concerns (theme pages, public rate limits, GitHub archive proxy), kept separate from the minimal `worker/app.ts` integration.
+
 ## Run It
 
 ```sh
 npm install
-npm run dev       # wrangler dev, at http://localhost:8787
-npm run drill     # Crash a turn midway and check that it resumes
-npm run deploy    # Deploy the Worker
+npm run dev               # Single-script wrangler dev at http://localhost:8787
+npm run drill             # Crash a turn midway and verify alarm resume
+npm run deploy:demo:split # Deploy split front + zero-WASM objects to production
+npm run deploy            # Single-script deploy (dev / personal account)
 ```
 
 Model requests go through the account's AI Gateway (`AI_GATEWAY_ID` in `wrangler.jsonc`). `DECISIONS.md` records what each change established, with its measurements.
