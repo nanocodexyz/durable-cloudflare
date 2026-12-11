@@ -21,7 +21,7 @@ export interface Env extends Machines.Env {
   SESSION_POOL_CACHED_NAMES: string;
   SESSION_POOL_KEEPALIVE_MS: string;
   SESSION_POOL_SIZE: string;
-  PLAN_SECRET: string;
+  PLAN_SECRET?: string;
   TEMPO_SPONSOR_KEY?: string;
   TEMPO_SPONSOR_ACCOUNT?: string;
 }

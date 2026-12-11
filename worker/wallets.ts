@@ -11,12 +11,20 @@ export const VISITOR = Account.visitorHeader;
 const DIGEST = /^[0-9a-f]{64}$/;
 export const ACCOUNT = "owner";
 
-export async function owner(request: Request, env: Env): Promise<boolean> {
-  const header = request.headers.get("authorization") ?? "";
-  if (!DIGEST.test(env.ACCESS_TOKEN_SHA256) || !header.startsWith("Bearer ")) return false;
-  const actual = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(header.slice("Bearer ".length)));
-  const expected = Uint8Array.from(env.ACCESS_TOKEN_SHA256.match(/../g)!, byte => parseInt(byte, 16));
-  return crypto.subtle.timingSafeEqual(actual, expected);
+const ownerChecks = new WeakMap<Request, Promise<boolean>>();
+
+export function owner(request: Request, env: Env): Promise<boolean> {
+  const cached = ownerChecks.get(request);
+  if (cached) return cached;
+  const check = (async () => {
+    const header = request.headers.get("authorization") ?? "";
+    if (!DIGEST.test(env.ACCESS_TOKEN_SHA256) || !header.startsWith("Bearer ")) return false;
+    const actual = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(header.slice("Bearer ".length)));
+    const expected = Uint8Array.from(env.ACCESS_TOKEN_SHA256.match(/../g)!, byte => parseInt(byte, 16));
+    return crypto.subtle.timingSafeEqual(actual, expected);
+  })();
+  ownerChecks.set(request, check);
+  return check;
 }
 
 export async function account(request: Request, env: Env): Promise<string | null> {
