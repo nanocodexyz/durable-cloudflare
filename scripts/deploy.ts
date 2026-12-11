@@ -4,7 +4,7 @@ const repository = 'nanocodexyz/durable-cloudflare'
 const lock = 'heads/deploy-lock'
 // demo-split deploys the split deployment's Worker (wrangler.front.jsonc) and then its objects script
 // (wrangler.objects.jsonc); the domain then moves with scripts/move-domain.mjs.
-const scripts = {"deploy": ["deploy:raw"], "demo": ["deploy:demo:raw"], "demo-split": ["deploy:demo:front:raw", "deploy:demo:objects:raw"]}
+const scripts = {"deploy": ["deploy:raw"], "demo": ["deploy:demo:raw"], "demo-split": ["deploy:demo:python:raw", "deploy:demo:sandbox:raw", "deploy:demo:front:raw", "deploy:demo:objects:raw"]}
 const target = process.argv[2] ?? 'deploy'
 const deploy = scripts[target as keyof typeof scripts]
 

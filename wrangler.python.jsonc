@@ -1,0 +1,15 @@
+// Isolated Python Worker: holds python.wasm + python.data asset only (0 secrets), called over same-colo Workers RPC.
+{
+  "name": "nanocode-cloudflare-python",
+  "main": "worker/python.ts",
+  "workers_dev": false,
+  "compatibility_date": "2026-10-16",
+  "minify": true,
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./public-python"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

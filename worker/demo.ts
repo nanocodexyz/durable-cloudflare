@@ -1,5 +1,5 @@
 import { Remote } from "nanocode-ts";
-import { Limit, Relay } from "nanocode-ts/cloudflare";
+import { Limit, Relay } from "nanocode-ts/cloudflare/app";
 import * as Account from "nanocode-ts/machines/server";
 import type { Env } from "./env";
 import { PLAN_MODELS, PUBLIC_MODELS } from "./models";
