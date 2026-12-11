@@ -50,16 +50,6 @@
         "script_name": "nanocode-cloudflare-durable"
       },
       {
-        "name": "PUBLIC_LIMITS",
-        "class_name": "PublicLimit",
-        "script_name": "nanocode-cloudflare-durable"
-      },
-      {
-        "name": "MCP_LISTINGS",
-        "class_name": "McpListings",
-        "script_name": "nanocode-cloudflare-durable"
-      },
-      {
         "name": "WALLETS",
         "class_name": "Wallet",
         "script_name": "nanocode-cloudflare-durable"

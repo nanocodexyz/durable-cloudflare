@@ -14,9 +14,9 @@ export interface Env extends Machines.Env {
   ACCESS_TOKEN_SHA256: string;
   CHAT_PUBLIC: string;
   HAND_RELAYS: DurableObjectNamespace<HandRelay>;
-  PUBLIC_LIMITS: DurableObjectNamespace<PublicLimit>;
+  PUBLIC_LIMITS?: DurableObjectNamespace<PublicLimit>;
   PUBLIC_RATE: RateLimit;
-  MCP_LISTINGS: DurableObjectNamespace<McpListings>;
+  MCP_LISTINGS?: DurableObjectNamespace<McpListings>;
   MCP_LISTINGS_KV: KVNamespace;
   MCP_LISTING_CACHE_TTL_S: string;
   PLANS: DurableObjectNamespace<PlanVault>;

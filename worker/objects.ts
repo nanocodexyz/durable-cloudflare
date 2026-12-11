@@ -16,4 +16,5 @@ export { HandRelay, McpListings, PlanVault, PublicLimit, RelayContainer, Session
 
 export default {
   fetch: (request, env) => env.FRONT.fetch(request),
+  async scheduled() {},
 } satisfies ExportedHandler<Env>;
