@@ -1,6 +1,6 @@
 import * as Sandbox from "nanocode-ts/cloudflare/sandbox";
 import interpreter from "nanocode-ts/interpreter.wasm";
-import { Env as MachinesEnv } from "nanocode-ts/machines/cloudflare";
+import * as MachinesEnv from "nanocode-ts/machines/cloudflare/env";
 import psh from "nanocode-ts/psh.wasm";
 import type { Env } from "./env";
 
