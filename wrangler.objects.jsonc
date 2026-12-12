@@ -43,10 +43,6 @@
       {
         "name": "RELAY",
         "class_name": "RelayContainer"
-      },
-      {
-        "name": "SESSION_POOL",
-        "class_name": "SessionPool"
       }
     ]
   },
