@@ -5,14 +5,6 @@
   "workers_dev": true,
   "compatibility_date": "2026-10-16",
   "minify": true,
-  "ai": {
-    "binding": "AI"
-  },
-  "kv_namespaces": [
-    {
-      "binding": "MCP_LISTINGS_KV"
-    }
-  ],
   "containers": [
     {
       "name": "nanocode-relaycontainer",

@@ -40,5 +40,6 @@ await build({
 await writeFile("public/version.json", JSON.stringify({
   commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
   nanocodeTs: JSON.parse(await readFile("package.json", "utf8")).dependencies["nanocode-ts"],
-  wasmSha256: createHash("sha256").update(await readFile("node_modules/nanocode-ts/dist/nanocode_wasm.wasm")).digest("hex"),
+  wasmSha256: createHash("sha256").update(await readFile("node_modules/nanocode-ts/dist/nanocode_wasm_front.wasm")).digest("hex"),
+  gatesWasmSha256: createHash("sha256").update(await readFile("node_modules/nanocode-ts/dist/nanocode_wasm_gates.wasm")).digest("hex"),
 }));

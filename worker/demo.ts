@@ -75,7 +75,11 @@ export async function admitPublic(request: Request, env: Env): Promise<Response 
   ) {
     return refuse("hands attach with the session's hand token", 403);
   }
-  if (!(await env.PUBLIC_RATE.limit({ key: Limit.client(request.headers.get("cf-connecting-ip")!) })).success) {
+  if (
+    request.method !== "GET" &&
+    request.method !== "HEAD" &&
+    !(await env.PUBLIC_RATE.limit({ key: Limit.client(request.headers.get("cf-connecting-ip")!) })).success
+  ) {
     return refuse("too many requests, try again in a minute", 429);
   }
   if (request.method !== "POST" || !/\/(?:turns|warm)$/.test(pathname)) return undefined;
