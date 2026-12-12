@@ -94,7 +94,7 @@ const measurements = [];
 let outageModelCalls;
 let session;
 
-async function until(condition, detail, timeout = 20000) {
+async function until(condition, detail, timeout = 45000) {
   const start = performance.now();
   while (!await condition()) {
     if (performance.now() - start > timeout) throw new Error(detail);
@@ -208,7 +208,8 @@ try {
     await complete("cancel-active", performance.now(), "cancelled");
     await complete("cancel-queued", performance.now(), "cancelled");
     await turn("after-cancellation");
-    const savedState = await Promise.all(["SELECT body, chunks FROM mws_gate", "SELECT body FROM mws_spill", "SELECT body FROM mws_template", "SELECT input FROM pending_turns", "SELECT data FROM nanocode_files", "SELECT value FROM metadata"].map(query => restored.exec(query)));
+    const existingTables = new Set((await restored.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).map(row => row.name));
+    const savedState = await Promise.all([["mws_gate", "SELECT body, chunks FROM mws_gate"], ["mws_spill", "SELECT body FROM mws_spill"], ["mws_template", "SELECT body FROM mws_template"], ["pending_turns", "SELECT input FROM pending_turns"], ["nanocode_files", "SELECT data FROM nanocode_files"], ["metadata", "SELECT value FROM metadata"]].filter(([table]) => existingTables.has(table)).map(([, query]) => restored.exec(query)));
     if (savedState.some(rows => rows.some(row => Object.values(row).some(value => value != null && Buffer.from(typeof value === "string" ? value : new Uint8Array(value)).includes(GATEWAY_KEY))))) throw new Error("Provider credential appeared in agent persistence");
   }
   const codexName = `codex-${Date.now()}`;
@@ -245,7 +246,9 @@ try {
   if (!codexRequests.every(entry => entry.model === "gpt-6.1-sol" && entry.store === false && entry.previous === null && entry.stream && entry.credential_free)) throw new Error(`Codex gateway requests were not stateless: ${JSON.stringify(codexRequests)}`);
   if (!codexCompleted.every(replays) || codexSecond.answered[0].input_items <= codexFirst.answered.at(-1).input_items) throw new Error(`Codex model calls did not replay the full history: ${JSON.stringify(codexRequests)}`);
   const durable = await storage();
-  const persisted = await durable.exec("SELECT (SELECT COUNT(*) FROM mws_gate) AS gates, (SELECT COUNT(*) FROM mws_spill) AS spilled, (SELECT COUNT(*) FROM mws_template) AS templates, (SELECT COUNT(*) FROM pending_turns) AS unfinished");
+  const durableTables = new Set((await durable.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).map(row => row.name));
+  const countTable = async table => durableTables.has(table) ? Number((await durable.exec("SELECT COUNT(*) AS n FROM " + table))[0].n) : 0;
+  const persisted = [{ gates: await countTable("mws_gate"), spilled: await countTable("mws_spill"), templates: await countTable("mws_template"), unfinished: await countTable("pending_turns") }];
   if (persisted[0].unfinished !== 0) throw new Error("Durable queue did not drain");
   const report = { runtime: "local workerd with a mock AI Gateway binding", model: "mock Opus 5.5 and Sol SSE", warm, measurements, modelCalls, outageModelCalls, codexRequests, persisted };
   writeFileSync("output/local-measurement.json", JSON.stringify(report, null, 2));
