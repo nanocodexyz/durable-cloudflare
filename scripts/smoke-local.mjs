@@ -1,6 +1,6 @@
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { performance } from "node:perf_hooks";
-import { LOCAL_TOKEN, localOptions, served } from "./local-runtime.mjs";
+import { LOCAL_TOKEN, localOptions, served, stats } from "./local-runtime.mjs";
 
 // One local run of every script: the health route, a wallet route (secrets in the Wallet object) and a
 // turn whose tool call runs python3 with a subprocess and os.system on the session's workspace.
@@ -11,9 +11,12 @@ const PYTHON = [
   "open('from-python.txt', 'w').write('written by python')",
   "child = subprocess.run(['cat', 'from-python.txt'], capture_output=True, text=True)",
   "status = os.system('echo written by the shell > from-shell.txt')",
-  "print('child=' + child.stdout + ' status=' + str(status) + ' shell=' + open('from-shell.txt').read().strip())",
+  "big = 'X' * 40000",
+  "open('big-cas.txt', 'w').write(big)",
+  "assert len(open('big-cas.txt').read()) == 40000",
+  "print('child=' + child.stdout + ' status=' + str(status) + ' shell=' + open('from-shell.txt').read().strip() + ' big=' + str(len(open('big-cas.txt').read())))",
 ].join("\n");
-const CODE = "await tools.Write({ file_path: 'smoke.py', content: " + JSON.stringify(PYTHON) + " }); const ran = await tools.Bash({ command: 'python3 smoke.py && cat from-shell.txt' }); text(ran.stdout ?? ran.output ?? JSON.stringify(ran));";
+const CODE = "await tools.Write({ file_path: 'smoke.py', content: " + JSON.stringify(PYTHON) + " }); const ran = await tools.Bash({ command: 'python3 smoke.py && cat from-shell.txt' }); text((ran.stdout || '') + (ran.stderr ? ' STDERR: ' + ran.stderr : '') + (!ran.stdout && !ran.stderr ? JSON.stringify(ran) : ''));";
 
 let modelCalls = 0;
 let rejected = 0;
@@ -74,7 +77,7 @@ try {
   console.log("turn " + turn.status + " in " + Math.round(performance.now() - turnStart) + " ms");
   check("turn completed", turn.status === "completed", turn);
   const output = results[0] ?? "";
-  check("python3 ran its subprocess and os.system on the workspace", output.includes("child=written by python status=0 shell=written by the shell") && output.trim().endsWith("written by the shell"), output);
+  check("python3 ran its subprocess and os.system on the workspace", output.includes("child=written by python status=0 shell=written by the shell big=40000") && output.trim().endsWith("written by the shell"), output);
   const rejectedBase = "http://worker/sessions/" + session + "-rejected/turns";
   const refused = await mf.dispatchFetch(rejectedBase, { method: "POST", headers, body: JSON.stringify({ request_id: "rejected", prompt: "REJECT_400" }) });
   check("rejected turn accepted with 202", refused.status === 202, { status: refused.status, body: await refused.text() });
@@ -88,7 +91,11 @@ try {
   const again = await mf.dispatchFetch(rejectedBase, { method: "POST", headers, body: JSON.stringify({ request_id: "rejected", prompt: "REJECT_400" }) });
   await again.text();
   check("a turn the provider rejects with 400 fails after one model call", failed.status === "failed" && again.status === 200 && rejected === 1, { failed, again: again.status, rejected });
-  check("python3 ran in the session's isolate", (served["public/nanocode-ts/python.data"] ?? 0) > 0, served);
+  const events = await mf.dispatchFetch("http://worker/sessions/" + session + "/events", { headers });
+  const eventsJson = await events.json();
+  check("GET /events returns turn history via readModule", events.ok && Array.isArray(eventsJson.events) && eventsJson.events.length > 0, { status: events.status, count: eventsJson.events?.length });
+  check("python3 ran with python.data", ((served["public/nanocode-ts/python.data"] ?? 0) + (served["public-python/nanocode-ts/python.data"] ?? 0)) > 0, { served, stats });
+  console.log("python.data range stats:", stats);
 } finally {
   await mf.dispose();
 }

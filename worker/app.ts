@@ -1,8 +1,6 @@
-import * as App from "nanocode-ts/cloudflare/app";
-import { Gateway, Pool } from "nanocode-ts/cloudflare/app";
+import * as Front from "nanocode-ts/cloudflare/front";
+import { Gateway, Pool } from "nanocode-ts/cloudflare/front";
 import { Tempo } from "nanocode-ts/machines";
-import resumeModule from "nanocode-ts/nanocode_resume.wasm";
-import wasm from "nanocode-ts/nanocode_wasm.wasm";
 import { admitPublic, kvListings, serveDemoRoute, withTiming } from "./demo";
 import type { Env } from "./env";
 import { CLAUDE_MODELS } from "./models";
@@ -25,14 +23,15 @@ export interface LocalWorkspace {
 }
 
 // Reference Cloudflare Worker for nanocode-ts:
-// - worker/front.ts: agent runtime WASM only (~16 MiB, 0 secrets; no python/psh/interpreter WASM)
+// - worker/front.ts: slim front + gates + resume WASM (0 secrets; no python/psh/interpreter WASM)
 // - worker/sandbox.ts: psh.wasm + interpreter.wasm + cached SqlFileSystem (woken lazily on bash/wasm calls)
 // - worker/python.ts: python.wasm + python.data (woken lazily on python3 calls)
 // - worker/objects.ts: Durable Objects (0 WASM, ~1.4 MiB, local colo placement, holds secrets)
 export function createApp(local?: LocalWorkspace) {
-  const nanocode = App.create<Env>({
+  const nanocode = Front.create<Env>({
     activeCacheMs: 30_000,
     authenticate,
+    cellYieldMs: 45_000,
     chaos: true,
     egress: wallets.egress(env =>
       Gateway.create(env.AI, {
@@ -42,10 +41,8 @@ export function createApp(local?: LocalWorkspace) {
       }),
     ),
     limits: session => (session.provider === "claude" && session.model && !CLAUDE_MODELS.has(session.model) ? { max_tokens: Tempo.outputTokens } : undefined),
-    module: wasm,
     payers: ["deployment", "plan", "wallet"],
     plans: { vault: env => env.PLANS, relay: env => env.RELAY, account },
-    resumeModule,
     retainedTurns: 8,
     tools: charge,
     workspace: {

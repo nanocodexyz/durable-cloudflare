@@ -117,7 +117,7 @@ function compiled(directory) {
 function modules(directory) {
   const { file: entry, contents, exports } = compiled(directory);
   const imports = [...contents.matchAll(/from\s*["']\.\/([^"']+\.wasm)["']/g)].map(match => match[1]);
-  return [{ type: "ESModule", path: `${directory}/local-shim.mjs`, contents: shim(entry, exports) }, { type: "ESModule", path: `${directory}/${entry}`, contents }, ...[...new Set(imports)].map(file => ({ type: "CompiledWasm", path: `${directory}/${file}`, contents: readFileSync(process.env.NANOCODE_WASM_PATH ?? `${directory}/${file}`) }))];
+  return [{ type: "ESModule", path: `${directory}/local-shim.mjs`, contents: shim(entry, exports) }, { type: "ESModule", path: `${directory}/${entry}`, contents }, ...[...new Set(imports)].map(file => ({ type: "CompiledWasm", path: `${directory}/${file}`, contents: readFileSync(file.includes("nanocode_wasm") && !file.includes("gates") && process.env.NANOCODE_WASM_PATH ? process.env.NANOCODE_WASM_PATH : `${directory}/${file}`) }))];
 }
 
 // The Durable Object bindings of wrangler.jsonc, bound to whichever local script exports each class.
@@ -133,16 +133,48 @@ const TYPES = { ".css": "text/css", ".data": "application/octet-stream", ".html"
 // env.ASSETS: the files under a directory, as the assets binding serves them (/claude is claude.html).
 // served counts each directory's files served, so a run can tell which script loaded python.data.
 export const served = {};
-function assets(directory) {
-  const root = resolve(directory);
+export const stats = { range206: 0, rangeBytes: 0 };
+function assets(...directories) {
+  const roots = directories.map(dir => ({ dir, root: resolve(dir) }));
   return request => {
-    const path = resolve(root, "." + decodeURIComponent(new URL(request.url).pathname));
-    if (path !== root && !path.startsWith(root + sep)) return new Response("not found", { status: 404 });
-    const file = [path, path + ".html", resolve(path, "index.html")].find(candidate => existsSync(candidate) && statSync(candidate).isFile());
-    if (!file) return new Response("not found", { status: 404 });
+    const reqPath = "." + decodeURIComponent(new URL(request.url).pathname);
+    let directory;
+    let root;
+    let file;
+    for (const entry of roots) {
+      const candidatePath = resolve(entry.root, reqPath);
+      if (candidatePath !== entry.root && !candidatePath.startsWith(entry.root + sep)) continue;
+      const found = [candidatePath, candidatePath + ".html", resolve(candidatePath, "index.html")].find(candidate => existsSync(candidate) && statSync(candidate).isFile());
+      if (found) {
+        directory = entry.dir;
+        root = entry.root;
+        file = found;
+        break;
+      }
+    }
+    if (!file || !directory || !root) return new Response("not found", { status: 404 });
     const name = directory + "/" + relative(root, file);
     served[name] = (served[name] ?? 0) + 1;
-    return new Response(request.method === "HEAD" ? null : readFileSync(file), { headers: { "content-type": TYPES[extname(file)] ?? "application/octet-stream" } });
+    const data = readFileSync(file);
+    const baseHeaders = { "accept-ranges": "bytes", "content-type": TYPES[extname(file)] ?? "application/octet-stream" };
+    const range = request.headers.get("range");
+    if (range) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
+      if (match) {
+        const start = Number(match[1]);
+        const end = match[2] ? Math.min(data.byteLength - 1, Number(match[2])) : data.byteLength - 1;
+        if (start <= end && start < data.byteLength) {
+          const slice = data.subarray(start, end + 1);
+          stats.range206++;
+          stats.rangeBytes += slice.byteLength;
+          return new Response(request.method === "HEAD" ? null : slice, {
+            status: 206,
+            headers: { ...baseHeaders, "content-length": String(slice.byteLength), "content-range": `bytes ${start}-${end}/${data.byteLength}` },
+          });
+        }
+      }
+    }
+    return new Response(request.method === "HEAD" ? null : data, { headers: { ...baseHeaders, "content-length": String(data.byteLength) } });
   };
 }
 
@@ -179,7 +211,14 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
     bindings: { AI_GATEWAY_ID: "local", ACCESS_TOKEN_SHA256: createHash("sha256").update(LOCAL_TOKEN).digest("hex"), KEY_SECRET: "local-key-secret", PLAN_SECRET: "local-plan-secret", MCP_LISTING_CACHE_TTL_S: "300", ...agent },
     outboundService: offline,
   };
-  const services = { GATEWAY_UPSTREAM: "gateway-upstream", ASSETS: assets("public") };
+  const services = { GATEWAY_UPSTREAM: "gateway-upstream", ASSETS: split ? assets("public") : assets("public", "public-python") };
+  const hasSandbox = split && existsSync("output/sandbox");
+  const hasPython = split && existsSync("output/python");
+  const frontServices = {
+    ...services,
+    ...(split ? {} : { SELF: "nanocode" }),
+    ...(hasSandbox ? { SANDBOX: { name: "sandbox", entrypoint: "SandboxRunner" } } : {}),
+  };
   return {
     unsafeInspectDurableObjects: true,
     resourcePersistencePath: persistence ?? resolve(mkdtempSync("output/local-state-")),
@@ -188,7 +227,7 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
         name: "nanocode",
         modules: modules(front),
         durableObjects: objects(held, split ? "objects" : undefined),
-        serviceBindings: split ? services : { ...services, SELF: "nanocode" },
+        serviceBindings: frontServices,
         ...shared,
       },
       {
@@ -203,6 +242,21 @@ export function localOptions({ provider, agent = {}, workers = [], persistence, 
         durableObjects: objects(held),
         serviceBindings: { ...services, FRONT: "nanocode", RUNNER: { name: "nanocode", entrypoint: "SessionRunner" } },
         ...shared,
+      }] : []),
+      ...(hasSandbox ? [{
+        name: "sandbox",
+        modules: modules("output/sandbox"),
+        durableObjects: objects(held, "objects"),
+        r2Buckets: ["SANDBOX_BLOBS"],
+        serviceBindings: { ...(hasPython ? { PYTHON: { name: "python", entrypoint: "PythonRunner" } } : {}) },
+        ...shared,
+      }] : []),
+      ...(hasPython ? [{
+        name: "python",
+        modules: modules("output/python"),
+        serviceBindings: { ASSETS: assets("public-python") },
+        compatibilityDate: "2026-10-16",
+        outboundService: offline,
       }] : []),
       ...workers,
     ],

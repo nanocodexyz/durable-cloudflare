@@ -16,8 +16,8 @@ let seed = Number(values.seed);
 const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
-const RETAINED_TURNS = Number(/retainedTurns: (\d+)/.exec(readFileSync("worker/index.ts", "utf8"))?.[1] ?? NaN);
-if (!Number.isInteger(RETAINED_TURNS)) throw new Error("worker/index.ts names no retainedTurns; update the fault probes");
+const RETAINED_TURNS = Number(/retainedTurns: (\d+)/.exec(readFileSync("worker/app.ts", "utf8"))?.[1] ?? NaN);
+if (!Number.isInteger(RETAINED_TURNS)) throw new Error("worker/app.ts names no retainedTurns; update the fault probes");
 
 const calls = [];
 const holds = new Map();

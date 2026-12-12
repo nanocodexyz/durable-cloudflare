@@ -1,6 +1,7 @@
-import { App, Gateway } from "nanocode-ts/cloudflare";
+import * as Front from "nanocode-ts/cloudflare/front";
+import { Gateway } from "nanocode-ts/cloudflare/front";
 
-interface Env extends App.Env {
+interface Env extends Front.Env {
   AI: Ai;
   AI_GATEWAY_ID: string;
   ACCESS_TOKEN_SHA256: string;
@@ -16,7 +17,7 @@ async function authenticate(request: Request, env: Env): Promise<string | null> 
   return crypto.subtle.timingSafeEqual(actual, expected) ? "owner" : null;
 }
 
-const nanocode = App.create<Env>({
+const nanocode = Front.create<Env>({
   authenticate,
   egress: env => Gateway.create(env.AI, { id: env.AI_GATEWAY_ID }),
   maxConcurrentSubagents: 10000,
