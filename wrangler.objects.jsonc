@@ -25,14 +25,6 @@
         "class_name": "HandRelay"
       },
       {
-        "name": "PUBLIC_LIMITS",
-        "class_name": "PublicLimit"
-      },
-      {
-        "name": "MCP_LISTINGS",
-        "class_name": "McpListings"
-      },
-      {
         "name": "WALLETS",
         "class_name": "Wallet"
       },
@@ -57,6 +49,14 @@
         "McpListings",
         "PlanVault",
         "RelayContainer",
+        "SessionPool"
+      ]
+    },
+    {
+      "tag": "v13",
+      "deleted_classes": [
+        "PublicLimit",
+        "McpListings",
         "SessionPool"
       ]
     }

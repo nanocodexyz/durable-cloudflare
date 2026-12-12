@@ -12,9 +12,8 @@ interface Env extends Shared {
 
 export const { AgentSession } = Objects.create<Env>({ activeCacheMs: 30_000, chaos: true, runner: env => env.RUNNER });
 export const { Wallet } = wallets;
-export { HandRelay, McpListings, PlanVault, PublicLimit, RelayContainer, SessionPool } from "nanocode-ts/cloudflare/objects";
+export { HandRelay, PlanVault, RelayContainer } from "nanocode-ts/cloudflare/objects";
 
 export default {
   fetch: (request, env) => env.FRONT.fetch(request),
-  async scheduled() {},
 } satisfies ExportedHandler<Env>;
