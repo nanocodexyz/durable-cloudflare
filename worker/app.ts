@@ -1,5 +1,4 @@
-import * as Front from "nanocode-ts/cloudflare/front";
-import { Gateway, Pool } from "nanocode-ts/cloudflare/front";
+import { App, Gateway } from "nanocode-ts/cloudflare";
 import { Tempo } from "nanocode-ts/machines";
 import { admitPublic, kvListings, serveDemoRoute, withTiming } from "./demo";
 import type { Env } from "./env";
@@ -28,10 +27,9 @@ export interface LocalWorkspace {
 // - worker/python.ts: python.wasm + python.data (woken lazily on python3 calls)
 // - worker/objects.ts: Durable Objects (0 WASM, ~1.4 MiB, local colo placement, holds secrets)
 export function createApp(local?: LocalWorkspace) {
-  const nanocode = Front.create<Env>({
+  const nanocode = App.create<Env>({
     activeCacheMs: 30_000,
     authenticate,
-    cellYieldMs: 45_000,
     chaos: true,
     egress: wallets.egress(env =>
       Gateway.create(env.AI, {
@@ -57,9 +55,6 @@ export function createApp(local?: LocalWorkspace) {
   });
 
   const handler = {
-    async scheduled(_controller, env) {
-      if (env.SESSION_POOL) await Pool.warm(env.SESSION_POOL);
-    },
     async fetch(request, env, ctx) {
       const demo = serveDemoRoute(request, env);
       if (demo) return demo;

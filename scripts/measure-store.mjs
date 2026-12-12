@@ -178,7 +178,7 @@ async function scenario(name, provider, count, profiler) {
   }
   const profile = await profiler?.stop();
   const workerdMs = workerdCpu() - cpu;
-  await mf.unsafeEvictDurableObject("nanocode", "AgentSession", { name: JSON.stringify(["owner", session]) });
+  await mf.unsafeEvictDurableObject(process.env.NANOCODE_SPLIT !== "0" ? "objects" : "nanocode", "AgentSession", { name: JSON.stringify(["owner", session]) });
   const restoreCpu = workerdCpu();
   const restoreMs = await turn(session, provider, "restored");
   const restored = await sample(session);

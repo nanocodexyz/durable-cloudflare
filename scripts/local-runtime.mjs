@@ -122,7 +122,7 @@ function modules(directory) {
 
 // The Durable Object bindings of wrangler.jsonc, bound to whichever local script exports each class.
 // RelayContainer is a container, which the local runtime does not run.
-const OBJECTS = { SESSIONS: "AgentSession", HAND_RELAYS: "HandRelay", PUBLIC_LIMITS: "PublicLimit", MCP_LISTINGS: "McpListings", WALLETS: "Wallet", PLANS: "PlanVault", SESSION_POOL: "SessionPool" };
+const OBJECTS = { SESSIONS: "AgentSession", HAND_RELAYS: "HandRelay", WALLETS: "Wallet", PLANS: "PlanVault" };
 
 function objects(exports, scriptName) {
   return Object.fromEntries(Object.entries(OBJECTS).filter(([, className]) => exports.includes(className)).map(([binding, className]) => [binding, { className, useSQLite: true, ...(scriptName ? { scriptName } : {}) }]));
@@ -201,7 +201,7 @@ async function offline(request) {
 // Every script of the deployment, as wrangler builds them with npm run dry-run (output/deploy), or with
 // NANOCODE_SPLIT=1 the split deployment's Worker and objects script (npm run dry-run:split: output/front,
 // output/objects). Each Durable Object binding goes to the script that exports its class.
-export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT === "1" } = {}) {
+export function localOptions({ provider, agent = {}, workers = [], persistence, bundle = process.env.NANOCODE_BUNDLE_PATH ?? "output/deploy", split = process.env.NANOCODE_SPLIT !== "0" } = {}) {
   mkdirSync("output", { recursive: true });
   const front = split ? "output/front" : bundle;
   const held = compiled(split ? "output/objects" : bundle).exports;

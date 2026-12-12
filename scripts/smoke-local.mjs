@@ -50,7 +50,7 @@ const provider = async request => {
   return model(input);
 };
 
-const mode = process.env.NANOCODE_SPLIT === "1" ? "split" : "single";
+const mode = process.env.NANOCODE_SPLIT !== "0" ? "split" : "single";
 const begin = performance.now();
 const mf = new Miniflare(convertV4MiniflareOptions(localOptions({ provider })));
 const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "application/json" };

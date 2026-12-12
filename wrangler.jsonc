@@ -14,16 +14,14 @@
     "bindings": [
       { "name": "SESSIONS", "class_name": "AgentSession" },
       { "name": "HAND_RELAYS", "class_name": "HandRelay" },
-      { "name": "PUBLIC_LIMITS", "class_name": "PublicLimit" },
-      { "name": "MCP_LISTINGS", "class_name": "McpListings" },
       { "name": "WALLETS", "class_name": "Wallet" },
       { "name": "PLANS", "class_name": "PlanVault" },
-      { "name": "RELAY", "class_name": "RelayContainer" },
-      { "name": "SESSION_POOL", "class_name": "SessionPool" }
+      { "name": "RELAY", "class_name": "RelayContainer" }
     ]
   },
   "migrations": [
-    { "tag": "v12", "new_sqlite_classes": ["AgentSession", "PublicLimit", "HandRelay", "Wallet", "McpListings", "PlanVault", "RelayContainer", "SessionPool"] }
+    { "tag": "v12", "new_sqlite_classes": ["AgentSession", "PublicLimit", "HandRelay", "Wallet", "McpListings", "PlanVault", "RelayContainer", "SessionPool"] },
+    { "tag": "v13", "deleted_classes": ["PublicLimit", "McpListings", "SessionPool"] }
   ],
   // The session objects send alarm recovery and watch socket work to this Worker over SELF.
   "services": [

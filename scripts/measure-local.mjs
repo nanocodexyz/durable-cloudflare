@@ -127,7 +127,7 @@ async function complete(id, start = performance.now(), expected = "completed") {
 
 async function turn(id, expected) { const start = performance.now(); await submit(id); return complete(id, start, expected); }
 // The Durable Objects run in the objects script in the split layouts (scripts/local-runtime.mjs).
-const OBJECTS = process.env.NANOCODE_SPLIT === "1" ? "objects" : "nanocode";
+const OBJECTS = process.env.NANOCODE_SPLIT !== "0" ? "objects" : "nanocode";
 const storage = () => mf.unsafeGetDurableObjectStorage(OBJECTS, "AgentSession", { name: objectName });
 const evict = name => mf.unsafeEvictDurableObject(OBJECTS, "AgentSession", { name });
 const metrics = async () => (await request(`http://worker/sessions/${name}/metrics`)).json();

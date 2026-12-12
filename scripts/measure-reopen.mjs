@@ -35,7 +35,7 @@ const headers = { authorization: "Bearer " + LOCAL_TOKEN, "content-type": "appli
 const session = "reopen-" + Date.now();
 const base = "http://worker/sessions/" + session + "/turns";
 const objectName = JSON.stringify(["owner", session]);
-const OBJECTS = process.env.NANOCODE_SPLIT === "1" ? "objects" : "nanocode";
+const OBJECTS = process.env.NANOCODE_SPLIT !== "0" ? "objects" : "nanocode";
 
 async function turn(mf, id) {
   const start = performance.now();

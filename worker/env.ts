@@ -1,4 +1,4 @@
-import type { HandRelay, PlanVault, RelayContainer, SessionPool } from "nanocode-ts/cloudflare/objects";
+import type { HandRelay, PlanVault, RelayContainer } from "nanocode-ts/cloudflare/objects";
 import type * as Python from "nanocode-ts/cloudflare/python";
 import type * as Sandbox from "nanocode-ts/cloudflare/sandbox";
 import type { Env as Machines } from "nanocode-ts/machines/cloudflare";
@@ -20,10 +20,6 @@ export interface Env extends Machines.Env {
   MCP_LISTING_CACHE_TTL_S: string;
   PLANS: DurableObjectNamespace<PlanVault>;
   RELAY: DurableObjectNamespace<RelayContainer>;
-  SESSION_POOL?: DurableObjectNamespace<SessionPool>;
-  SESSION_POOL_CACHED_NAMES: string;
-  SESSION_POOL_KEEPALIVE_MS: string;
-  SESSION_POOL_SIZE: string;
   PLAN_SECRET?: string;
   TEMPO_SPONSOR_KEY?: string;
   TEMPO_SPONSOR_ACCOUNT?: string;
