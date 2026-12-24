@@ -94,7 +94,7 @@ export async function admitPublic(
     headers: request.headers,
     method: request.method,
   });
-  let body: { model?: unknown; payer?: unknown; prompt?: unknown; provider?: unknown; thinking?: unknown } | undefined;
+  let body: { escalate?: { model?: unknown }; model?: unknown; payer?: unknown; prompt?: unknown; provider?: unknown; thinking?: unknown } | undefined;
   try {
     body = JSON.parse(raw) as typeof body;
   } catch {
@@ -130,6 +130,14 @@ export async function admitPublic(
   }
   if (body?.thinking !== undefined && !allowed.efforts.includes(String(body.thinking))) {
     return { refused: refuse(`${model} takes ${allowed.efforts.join(", ")}`, 403), request: nextRequest };
+  }
+  const escalated = body?.escalate?.model;
+  if (typeof escalated !== "string") {
+    return { request: nextRequest };
+  }
+  const target = catalog[escalated];
+  if (!target || target.provider !== provider) {
+    return { refused: refuse(`${escalated} is not available for escalation here`, 403), request: nextRequest };
   }
   return { request: nextRequest };
 }
